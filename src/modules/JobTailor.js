@@ -17,7 +17,9 @@ import {
   createFocusTrap,
   prepareModal,
 } from "./Ui.js"
-import { postApi, isAbortError, createSingleFlight } from "./ApiClient.js"
+import { postJson, cancelRequest } from "./ApiClient.js"
+
+const TAILOR_KEY = "/api/tailor-resume"
 
 // ─── DOM Elements ─────────────────────────────────────────────────────────────
 
@@ -36,7 +38,6 @@ const getEl = {
 
 let focusTrap = null
 let initialized = false
-const flight = createSingleFlight()
 
 // ─── Open / Close ─────────────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ export function closeTailorModal() {
   const modal   = getEl.modal()
   const overlay = getEl.overlay()
 
-  flight.cancel() // pending result has nowhere to go once the modal closes
+  cancelRequest(TAILOR_KEY, "Job match dialog closed")
   setTailorBusy(false)
   focusTrap?.deactivate()
   closeModal(modal, overlay, getEl.openBtn(), null)
@@ -112,7 +113,6 @@ export async function tailorResume(resumeData, onApply) {
     return
   }
 
-  const signal = flight.begin()
   setTailorBusy(true)
 
   // Show loading
@@ -121,20 +121,20 @@ export async function tailorResume(resumeData, onApply) {
   result?.classList.add("hidden")
 
   try {
-    const data = await postApi("/api/tailor-resume", {
+    const { data } = await postJson(TAILOR_KEY, {
       lang: currentLang,
       resumeData,
       jobDescription,
       jobTitle,
-    }, { signal })
+    }, { key: TAILOR_KEY })
 
     renderTailorResult(data, onApply)
 
   } catch (err) {
-    if (isAbortError(err)) return
-    console.error("[Tailor]", err.code ?? "", err.message)
     loading?.classList.add("hidden")
     input?.classList.remove("hidden")
+    if (err.code === "REQUEST_CANCELLED" || err.code === "REQUEST_IN_PROGRESS") return
+    console.error("[Tailor]", err.code ?? "", err.message)
     showToast(err.status === 429 || err.status === 503 ? err.message : tr.tailorError, "error", 5000)
   } finally {
     setTailorBusy(false)

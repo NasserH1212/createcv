@@ -11,7 +11,9 @@
 import { escapeHtml, uid } from "./Utils.js"
 import { currentLang, t } from "./I18n.js"
 import { showToast } from "./Ui.js"
-import { postApi, isAbortError, createSingleFlight } from "./ApiClient.js"
+import { postJson } from "./ApiClient.js"
+
+const WRITE_KEY = "/api/generate-description"
 
 // ─── Daily Usage Limit ──────────────────────────────────────────────────────
 
@@ -165,8 +167,6 @@ export function createAiWriteButton(descTextarea, onUpdate) {
 
 // ─── Generate Handler ────────────────────────────────────────────────────────
 
-const writerFlight = createSingleFlight()
-
 async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   const tr = t()
   const jobTitle    = form.querySelector('[data-ai="jobTitle"]')?.value?.trim()
@@ -185,7 +185,6 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   const fields   = form.querySelector(".ai-write-fields")
   const generateBtn = form.querySelector(".ai-write-generate")
 
-  const signal = writerFlight.begin()
   if (generateBtn) generateBtn.disabled = true
 
   // Show loading
@@ -211,10 +210,10 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   }
 
   try {
-    const data = await postApi("/api/generate-description", {
+    const { data } = await postJson(WRITE_KEY, {
       lang: currentLang,
       descInput: { jobTitle, achievement, years },
-    }, { signal })
+    }, { key: WRITE_KEY })
 
     const bullets = data.bullets || []
 
@@ -240,7 +239,10 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
     renderResult(result, bullets, form, descTextarea, mainBtn, counter, onUpdate)
 
   } catch (err) {
-    if (isAbortError(err)) { restoreForm(); return }
+    if (err.code === "REQUEST_CANCELLED" || err.code === "REQUEST_IN_PROGRESS") {
+      if (form.isConnected) restoreForm()
+      return
+    }
     console.error("[AiWriter]", err.code ?? "", err.message)
     if (!form.isConnected) return
     restoreForm()

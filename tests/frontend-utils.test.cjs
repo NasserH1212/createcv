@@ -48,6 +48,9 @@ async function loadShare() {
     export function createFocusTrap() {
       return { activate() {}, deactivate() {} };
     }
+    export function openModal() {}
+    export function closeModal() {}
+    export function prepareModal() {}
   `)
   const source = readSource("src/modules/Share.js")
     .replace("./Utils.js", utilsUrl)

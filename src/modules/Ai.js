@@ -14,7 +14,9 @@ import { escapeHtml, $id }      from "./Utils.js"
 import { currentLang, t }       from "./I18n.js"
 import { showToast }            from "./Ui.js"
 import { openModal, closeModal, createFocusTrap, prepareModal } from "./Ui.js"
-import { postApi, isAbortError, createSingleFlight } from "./ApiClient.js"
+import { postJson, cancelRequest } from "./ApiClient.js"
+
+const ANALYZE_KEY = "/api/analyze-resume"
 
 // ─── DOM Elements ─────────────────────────────────────────────────────────────
 
@@ -31,7 +33,6 @@ const getEl = {
 
 let focusTrap = null
 let initialized = false
-const flight = createSingleFlight()
 
 // ─── Panel Open / Close ───────────────────────────────────────────────────────
 
@@ -51,7 +52,7 @@ export function closeAIPanel() {
   const panel   = getEl.panel()
   const overlay = getEl.overlay()
 
-  flight.cancel() // a closed panel has no use for the pending result
+  cancelRequest(ANALYZE_KEY, "AI panel closed") // pending result has no home
   setBusy(false)
   focusTrap?.deactivate()
   closeModal(panel, overlay, getEl.openBtn())
@@ -79,7 +80,6 @@ export async function analyzeResume(resumeData) {
   const result  = getEl.result()
   const empty   = getEl.empty()
 
-  const signal = flight.begin()
   setBusy(true)
 
   loading?.classList.remove("hidden")
@@ -87,18 +87,19 @@ export async function analyzeResume(resumeData) {
   empty?.classList.add("hidden")
 
   try {
-    const data = await postApi("/api/analyze-resume", {
+    const { data } = await postJson(ANALYZE_KEY, {
       lang: currentLang,
       resumeData,
-    }, { signal })
+    }, { key: ANALYZE_KEY })
 
     renderAIResult(data)
 
   } catch (err) {
-    if (isAbortError(err)) return // cancelled deliberately — no error UI
-    console.error("[AI]", err.code ?? "", err.message)
     loading?.classList.add("hidden")
     empty?.classList.remove("hidden")
+    if (err.code === "REQUEST_CANCELLED") return // deliberate — no error UI
+    if (err.code === "REQUEST_IN_PROGRESS") return // duplicate click — first request continues
+    console.error("[AI]", err.code ?? "", err.message)
     showToast(err.status === 429 ? err.message : t().toastAnalysisError, "error", 5000)
   } finally {
     setBusy(false)

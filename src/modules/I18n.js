@@ -99,6 +99,11 @@ export const i18n = {
     addProject:           "+ Add",
     addCertification:     "+ Add",
     addLanguage:          "+ Add Language",
+    addEducationAria:     "Add education entry",
+    addExperienceAria:    "Add work experience entry",
+    addProjectAria:       "Add project entry",
+    addCertificationAria: "Add certification entry",
+    addLanguageAria:      "Add language entry",
     analyzeBtn:           "Analyze My Resume",
     previewToggleShow:    "Show preview",
     previewToggleHide:    "Hide preview",
@@ -161,6 +166,13 @@ export const i18n = {
     dateLabel:            "Date",
     languageLabel:        "Language",
     levelLabel:           "Level",
+    // Stored option VALUES stay in English (schema/share compatibility);
+    // these maps translate only what the user sees.
+    levelNames: {
+      Native: "Native", Fluent: "Fluent", Advanced: "Advanced",
+      Intermediate: "Intermediate", Basic: "Basic",
+    },
+    languageNames: null, // English UI shows the canonical names
     removeLabel:          "Remove",
 
     // ── Placeholders ──────────────────────────────────────
@@ -389,6 +401,11 @@ export const i18n = {
     addProject:           "+ إضافة",
     addCertification:     "+ إضافة",
     addLanguage:          "+ إضافة لغة",
+    addEducationAria:     "إضافة مؤهل تعليمي",
+    addExperienceAria:    "إضافة خبرة عملية",
+    addProjectAria:       "إضافة مشروع",
+    addCertificationAria: "إضافة شهادة",
+    addLanguageAria:      "إضافة لغة",
     analyzeBtn:           "تحليل سيرتي الذاتية",
     previewToggleShow:    "عرض المعاينة",
     previewToggleHide:    "إخفاء المعاينة",
@@ -450,6 +467,24 @@ export const i18n = {
     dateLabel:            "التاريخ",
     languageLabel:        "اللغة",
     levelLabel:           "المستوى",
+    levelNames: {
+      Native: "اللغة الأم", Fluent: "طلاقة", Advanced: "متقدم",
+      Intermediate: "متوسط", Basic: "مبتدئ",
+    },
+    languageNames: {
+      Arabic: "العربية", English: "الإنجليزية", French: "الفرنسية",
+      Spanish: "الإسبانية", German: "الألمانية", Italian: "الإيطالية",
+      Portuguese: "البرتغالية", Russian: "الروسية", Turkish: "التركية",
+      Chinese: "الصينية", Japanese: "اليابانية", Korean: "الكورية",
+      Hindi: "الهندية", Urdu: "الأردية", Bengali: "البنغالية",
+      Malay: "الملايو", Indonesian: "الإندونيسية", Persian: "الفارسية",
+      Dutch: "الهولندية", Swedish: "السويدية", Polish: "البولندية",
+      Greek: "اليونانية", Hebrew: "العبرية", Thai: "التايلاندية",
+      Vietnamese: "الفيتنامية", Tamil: "التاميلية", Punjabi: "البنجابية",
+      Ukrainian: "الأوكرانية", Romanian: "الرومانية", Czech: "التشيكية",
+      Hungarian: "المجرية", Danish: "الدنماركية", Norwegian: "النرويجية",
+      Finnish: "الفنلندية", Other: "أخرى",
+    },
     removeLabel:          "حذف",
 
     fullNamePlaceholder:   "أدخل اسمك الكامل",

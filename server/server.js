@@ -146,9 +146,9 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:  ["'self'"],
-      // 'unsafe-inline' remains for the pre-paint theme script and JSON-LD.
-      // Residual risk documented in README; nonce support needs templating.
-      scriptSrc:   ["'self'", "'unsafe-inline'"],
+      // No inline scripts remain: the theme bootstrap is /theme-init.js and
+      // JSON-LD data blocks are not executable, so script-src is 'self' only.
+      scriptSrc:   ["'self'"],
       styleSrc:    ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc:     ["'self'", "https://fonts.gstatic.com"],
       connectSrc:  ["'self'"],

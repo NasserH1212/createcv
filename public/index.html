@@ -7,11 +7,10 @@
 
   <!-- Primary meta -->
   <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, live preview, autosave, AI analysis, and real PDF export." />
-  <meta name="theme-color" content="#FBF7F1" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#14110E" media="(prefers-color-scheme: dark)" />
-  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#FBF7F1" />
+  <meta id="robotsMeta" name="robots" content="index, follow, max-image-preview:large" />
   <!-- Share links carry resume data in the URL; never leak it via Referer. -->
-  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="referrer" content="no-referrer" />
   <link rel="canonical" href="https://createcvpro.com/" />
 
   <!-- Open Graph -->
@@ -42,21 +41,40 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Reem+Kufi:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- Apply the saved theme before CSS paints to avoid a light/dark flash. -->
-  <script>
-    (() => {
-      try {
-        const saved = localStorage.getItem("createcv_theme");
-        const system = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system;
-      } catch {
-        document.documentElement.dataset.theme = "light";
-      }
-    })();
-  </script>
+  <!-- Synchronous local bootstrap prevents a light/dark flash without inline script. -->
+  <script src="/theme-init.js"></script>
 
+  <!-- App styles -->
+  <link rel="stylesheet" href="/styles/main.css" />
+
+  <!-- Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "CreateCV",
+    "url": "https://createcvpro.com/",
+    "description": "Professional ATS Resume Builder for Arabic and English speakers",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Any",
+    "inLanguage": ["en", "ar"],
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "featureList": [
+      "Live Resume Preview",
+      "AI Resume Analysis",
+      "ATS Score Checker",
+      "PDF Export",
+      "Arabic and English Support",
+      "Multiple Resume Templates",
+      "Auto-save",
+      "Share Resume Link"
+    ]
+  }
+  </script>
+</head>
+<body>
   <!-- Inline Lucide icon symbols — referenced with <svg><use href="#icon-name"/></svg>. -->
-  <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true" focusable="false">
     <defs>
       <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
         <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
@@ -140,35 +158,6 @@
     </defs>
   </svg>
 
-  <!-- App styles -->
-  <link rel="stylesheet" href="/styles/main.css" />
-
-  <!-- Structured Data -->
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "WebApplication",
-    "name": "CreateCV",
-    "url": "https://createcvpro.com/",
-    "description": "Professional ATS Resume Builder for Arabic and English speakers",
-    "applicationCategory": "BusinessApplication",
-    "operatingSystem": "Any",
-    "inLanguage": ["en", "ar"],
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "featureList": [
-      "Live Resume Preview",
-      "AI Resume Analysis",
-      "ATS Score Checker",
-      "PDF Export",
-      "Arabic and English Support",
-      "Multiple Resume Templates",
-      "Auto-save",
-      "Share Resume Link"
-    ]
-  }
-  </script>
-</head>
-<body>
   <!-- Skip to main content -->
   <a href="#mainApp" class="skip-link">Skip to main content</a>
 
@@ -215,7 +204,7 @@
 
       <!-- Step 2: Basic Info -->
       <div id="wizardStep2" class="wizard-step">
-        <div class="wizard-progress"><div class="wizard-progress-bar" style="width: 50%"></div></div>
+        <div class="wizard-progress" aria-hidden="true"><div class="wizard-progress-bar wizard-progress-bar--half"></div></div>
         <div class="wizard-icon" aria-hidden="true">
           <svg class="icon icon-lg" aria-hidden="true"><use href="#i-user"/></svg>
         </div>
@@ -252,7 +241,7 @@
 
       <!-- Step 3: Ready -->
       <div id="wizardStep3" class="wizard-step">
-        <div class="wizard-progress"><div class="wizard-progress-bar" style="width: 100%"></div></div>
+        <div class="wizard-progress" aria-hidden="true"><div class="wizard-progress-bar wizard-progress-bar--full"></div></div>
         <div class="wizard-icon wizard-icon--big" aria-hidden="true">
           <svg class="icon icon-xl"><use href="#i-check-circle"/></svg>
         </div>
@@ -384,7 +373,7 @@
 
   <!-- Mobile preview toggle -->
   <div class="mobile-preview-bar container">
-    <button type="button" id="mobilePreviewToggle" class="btn btn-preview-toggle" aria-expanded="false">
+    <button type="button" id="mobilePreviewToggle" class="btn btn-preview-toggle" aria-controls="previewPanel" aria-expanded="false">
       <svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>
       <span id="mobilePreviewLabel">Show preview</span>
     </button>
@@ -438,10 +427,20 @@
         <div class="progress-steps" id="progressChecklist" aria-label="Resume essentials"></div>
 
         <!-- Populated only when a print/export attempt fails validation. -->
-        <div id="validationSummary" class="validation-summary hidden" role="alert" tabindex="-1"></div>
+        <div id="validationSummary"
+             class="validation-summary hidden"
+             role="alert"
+             aria-live="assertive"
+             aria-atomic="true"
+             aria-labelledby="validationSummaryTitle"
+             tabindex="-1">
+          <h3 id="validationSummaryTitle">Review the highlighted fields</h3>
+          <p id="validationSummaryMessage">Correct the following information before exporting.</p>
+          <ul id="validationSummaryList"></ul>
+        </div>
 
         <nav class="section-nav" aria-label="Resume sections">
-          <button type="button" class="section-nav-btn active" data-section-target="personalSection"       id="navPersonal">Personal</button>
+          <button type="button" class="section-nav-btn active" data-section-target="personalSection"       id="navPersonal" aria-current="true">Personal</button>
           <button type="button" class="section-nav-btn"        data-section-target="educationFormSection"  id="navEducation">Education</button>
           <button type="button" class="section-nav-btn"        data-section-target="experienceFormSection" id="navExperience">Experience</button>
           <button type="button" class="section-nav-btn"        data-section-target="projectsFormSection"   id="navProjects">Projects</button>
@@ -458,16 +457,17 @@
                 <p id="personalSectionHint">The contact details recruiters use to reach you.</p>
               </div>
             </div>
+            <p id="requiredFieldsNote" class="required-fields-note"><span aria-hidden="true">*</span> Required fields</p>
             <div class="form-grid two">
               <div class="field">
-                <label id="labelFullName" for="fullName">Full Name</label>
+                <label id="labelFullName" for="fullName">Full Name <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="fullName" type="text" placeholder="Enter your full name"
-                       autocomplete="name" required aria-required="true" aria-describedby="fullNameError" maxlength="100" />
+                       autocomplete="name" required aria-required="true" aria-describedby="requiredFieldsNote fullNameError" maxlength="100" />
                 <small id="fullNameError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
-                <label id="labelTargetRole" for="targetRole">Target Role</label>
-                <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="targetRoleError" maxlength="100" />
+                <label id="labelTargetRole" for="targetRole">Target Role <span class="required-indicator" aria-hidden="true">*</span></label>
+                <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="requiredFieldsNote targetRoleError" maxlength="100" />
                 <small id="targetRoleError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
@@ -521,8 +521,8 @@
                 <h3 id="sectionEducation">Education</h3>
                 <p id="educationSectionHint">Add your most relevant qualification first.</p>
               </div>
-              <button type="button" id="addEducationBtn" class="btn btn-soft btn-sm">
-                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> Add
+              <button type="button" id="addEducationBtn" class="btn btn-soft btn-sm" aria-label="Add education">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> <span id="addEducationBtnLabel">Add</span>
               </button>
             </div>
             <div id="educationContainer"></div>
@@ -539,8 +539,8 @@
                 <h3 id="sectionExperience">Work Experience</h3>
                 <p id="experienceSectionHint">Focus on outcomes, scope, and evidence—not task lists.</p>
               </div>
-              <button type="button" id="addExperienceBtn" class="btn btn-soft btn-sm">
-                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> Add
+              <button type="button" id="addExperienceBtn" class="btn btn-soft btn-sm" aria-label="Add work experience">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> <span id="addExperienceBtnLabel">Add</span>
               </button>
             </div>
             <div id="experienceContainer"></div>
@@ -557,8 +557,8 @@
                 <h3 id="sectionProjects">Projects</h3>
                 <p id="projectsSectionHint">Show what you built, why it mattered, and the tools you used.</p>
               </div>
-              <button type="button" id="addProjectBtn" class="btn btn-soft btn-sm">
-                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> Add
+              <button type="button" id="addProjectBtn" class="btn btn-soft btn-sm" aria-label="Add project">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> <span id="addProjectBtnLabel">Add</span>
               </button>
             </div>
             <div id="projectsContainer"></div>
@@ -575,8 +575,8 @@
                 <h3 id="sectionCertifications">Certifications</h3>
                 <p id="certificationsSectionHint">Include current, role-relevant credentials.</p>
               </div>
-              <button type="button" id="addCertificationBtn" class="btn btn-soft btn-sm">
-                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> Add
+              <button type="button" id="addCertificationBtn" class="btn btn-soft btn-sm" aria-label="Add certification">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> <span id="addCertificationBtnLabel">Add</span>
               </button>
             </div>
             <div id="certificationsContainer"></div>
@@ -596,14 +596,14 @@
             </div>
             <div class="field">
               <label id="labelSkills" for="skills">Skills</label>
-              <textarea id="skills" rows="2" maxlength="500" placeholder="JavaScript, React, Node.js, Python, SQL..."></textarea>
+              <textarea id="skills" rows="2" maxlength="500" aria-describedby="skillsHint" placeholder="JavaScript, React, Node.js, Python, SQL..."></textarea>
               <small id="skillsHint">Separate each skill with a comma.</small>
             </div>
-            <div class="field">
-              <label id="labelLanguages">Languages</label>
-              <div id="languagesContainer" role="list" aria-label="Languages list"></div>
-              <button type="button" id="addLanguageBtn" class="btn btn-soft btn-sm add-lang-btn">
-                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> Add Language
+            <div class="field" role="group" aria-labelledby="labelLanguages" aria-describedby="languagesHint">
+              <div id="labelLanguages" class="field-group-label">Languages</div>
+              <div id="languagesContainer" role="list" aria-labelledby="labelLanguages"></div>
+              <button type="button" id="addLanguageBtn" class="btn btn-soft btn-sm add-lang-btn" aria-label="Add language">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> <span id="addLanguageBtnLabel">Add Language</span>
               </button>
               <small id="languagesHint">Choose a language and its proficiency level.</small>
             </div>
@@ -614,7 +614,11 @@
     </section>
 
     <!-- Preview -->
-    <section class="preview-panel" aria-label="Resume preview">
+    <section id="previewPanel" class="preview-panel"
+             role="region"
+             aria-labelledby="previewTitle"
+             data-mobile-dialog
+             tabindex="-1">
       <div class="panel-card sticky-card">
         <div class="panel-header panel-header--minimal">
           <div>
@@ -622,18 +626,26 @@
             <p id="previewSubtitle">A text-based, ATS-readable document.</p>
           </div>
           <div class="preview-actions">
+            <div class="preview-zoom-controls" role="group" aria-label="Preview zoom">
+              <button type="button" id="previewZoomOut" class="preview-zoom-btn" aria-label="Zoom preview out">−</button>
+              <button type="button" id="previewZoomReset" class="preview-zoom-reset" aria-label="Fit preview to available space">
+                <span id="previewZoomLabel">Fit</span>
+              </button>
+              <button type="button" id="previewZoomIn" class="preview-zoom-btn" aria-label="Zoom preview in">+</button>
+            </div>
             <span class="preview-live-badge"><span aria-hidden="true"></span> <span id="liveBadgeLabel">Live</span></span>
             <button type="button" id="mobilePreviewClose" class="btn preview-close-btn" aria-label="Close preview">
-              <svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"/></svg> Close
+              <svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"/></svg> <span id="mobilePreviewCloseLabel">Close</span>
             </button>
           </div>
         </div>
         <div class="preview-shell">
-          <article id="resumePreview" class="resume-paper template-classic" aria-label="Resume document">
+          <div id="resumePaperStage" class="resume-paper-stage">
+          <article id="resumePreview" class="resume-paper template-classic" aria-labelledby="cvName">
             <header class="resume-header">
               <h2 id="cvName">Your Name</h2>
               <p id="cvRole" class="cv-role">Target Role</p>
-              <div id="cvContact" class="cv-contact" role="list" aria-label="Contact information"></div>
+              <div id="cvContact" class="cv-contact" role="group" aria-label="Contact information"></div>
             </header>
 
             <section id="summarySection" class="resume-section">
@@ -658,7 +670,7 @@
 
             <section id="skillsSection" class="resume-section">
               <h3 id="cvSkillsHeading">Skills</h3>
-              <div id="cvSkills" class="tag-list" role="list" aria-label="Skills"></div>
+              <div id="cvSkills" class="tag-list" role="group" aria-label="Skills"></div>
             </section>
 
             <section id="certificationsSection" class="resume-section">
@@ -668,9 +680,10 @@
 
             <section id="languagesSection" class="resume-section">
               <h3 id="cvLanguagesHeading">Languages</h3>
-              <div id="cvLanguages" class="tag-list" role="list" aria-label="Languages"></div>
+              <div id="cvLanguages" class="tag-list" role="group" aria-label="Languages"></div>
             </section>
           </article>
+          </div>
         </div>
       </div>
     </section>
@@ -713,7 +726,7 @@
           </div>
           <button type="button" id="tailorAnalyzeBtn" class="btn btn-ai-main">
             <svg class="icon" aria-hidden="true"><use href="#i-target"/></svg>
-            Tailor My Resume
+            <span id="tailorAnalyzeBtnLabel">Tailor My Resume</span>
           </button>
         </div>
         <div id="tailorLoading" class="ai-loading hidden">
@@ -751,7 +764,7 @@
           <input type="text" id="shareLinkInput" class="share-link-input" readonly aria-label="Share link" />
           <button type="button" id="copyLinkBtn" class="btn btn-primary">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-copy"/></svg>
-            Copy
+            <span id="copyLinkBtnLabel">Copy</span>
           </button>
         </div>
         <div id="shareCopied" class="share-copied hidden" role="status">
@@ -761,15 +774,18 @@
         <div class="share-actions">
           <a id="shareWhatsapp" href="#" target="_blank" rel="noopener noreferrer"
              class="share-action-btn share-whatsapp" aria-label="Share via WhatsApp">
-            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-whatsapp"/></svg> WhatsApp
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+            <span id="shareWhatsappLabel">WhatsApp</span>
           </a>
           <a id="shareEmail" href="#"
              class="share-action-btn share-email" aria-label="Share via email">
-            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-mail"/></svg> Email
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-mail"/></svg>
+            <span id="shareEmailLabel">Email</span>
           </a>
           <a id="shareLinkedin" href="#" target="_blank" rel="noopener noreferrer"
              class="share-action-btn share-linkedin" aria-label="Share on LinkedIn">
-            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-linkedin"/></svg> LinkedIn
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-linkedin"/></svg>
+            <span id="shareLinkedinLabel">LinkedIn</span>
           </a>
         </div>
         <p class="share-note" id="shareNote">Privacy note: this link contains the resume details you entered. Share it only with people you trust.</p>

@@ -9,7 +9,7 @@
 
 import { $id }              from "./Utils.js"
 import { currentLang, t }   from "./I18n.js"
-import { showToast, createFocusTrap } from "./Ui.js"
+import { showToast, createFocusTrap, openModal, closeModal, prepareModal } from "./Ui.js"
 import { normalizeResumeState, toCompactPayload } from "./Schema.js"
 
 const SHARE_VERSION = 1
@@ -153,6 +153,7 @@ function getEls() {
     closeBtn:   $id("shareCloseBtn"),
     linkInput:  $id("shareLinkInput"),
     copyBtn:    $id("copyLinkBtn"),
+    copyLabel:  $id("copyLinkBtnLabel"),
     copied:     $id("shareCopied"),
     copiedTxt:  $id("shareCopiedText"),
     title:      $id("shareModalTitle"),
@@ -162,12 +163,6 @@ function getEls() {
     email:      $id("shareEmail"),
     linkedin:   $id("shareLinkedin"),
   }
-}
-
-function setModalAccessibility(modal, isOpen) {
-  if (!modal) return
-  modal.setAttribute("aria-hidden", String(!isOpen))
-  modal.inert = !isOpen
 }
 
 function openShareModal(state) {
@@ -180,7 +175,7 @@ function openShareModal(state) {
   if (el.desc)      el.desc.textContent      = tr.shareModalDesc
   if (el.copiedTxt) el.copiedTxt.textContent = tr.shareCopiedText
   if (el.note)      el.note.textContent      = tr.shareNote
-  if (el.copyBtn)   el.copyBtn.textContent   = tr.copyBtnLabel
+  if (el.copyLabel) el.copyLabel.textContent = tr.copyBtnLabel
   if (el.linkInput) el.linkInput.value       = link
   if (el.copied)    el.copied.classList.add("hidden")
 
@@ -191,25 +186,16 @@ function openShareModal(state) {
   if (el.email)    el.email.href    = `mailto:?subject=${encodeURIComponent(tr.emailSubject)}&body=${emailBody}`
   if (el.linkedin) el.linkedin.href = `https://www.linkedin.com/sharing/share-offsite/?url=${enc}`
 
-  el.modal?.classList.remove("hidden")
-  el.overlay?.classList.remove("hidden")
-  setModalAccessibility(el.modal, true)
-
   if (!focusTrap && el.modal) focusTrap = createFocusTrap(el.modal)
   focusTrap?.activate()
-  document.body.style.overflow = "hidden"
-  requestAnimationFrame(() => (el.closeBtn ?? el.modal)?.focus())
+  openModal(el.modal, el.overlay, el.closeBtn, null)
   showToast(tr.toastShareOpened, "info")
 }
 
 function closeShareModal() {
   const el = getEls()
   focusTrap?.deactivate()
-  el.modal?.classList.add("hidden")
-  el.overlay?.classList.add("hidden")
-  setModalAccessibility(el.modal, false)
-  document.body.style.overflow = ""
-  el.openBtn?.focus()
+  closeModal(el.modal, el.overlay, el.openBtn, null)
 }
 
 async function copyLink() {
@@ -236,10 +222,11 @@ async function copyLink() {
 
   if (el.copied) el.copied.classList.remove("hidden")
   if (el.copyBtn) {
-    el.copyBtn.textContent = tr.copyBtnCopied
+    // Update the label span only — the copy icon must survive.
+    if (el.copyLabel) el.copyLabel.textContent = tr.copyBtnCopied
     el.copyBtn.classList.add("btn--copied")
     setTimeout(() => {
-      el.copyBtn.textContent = tr.copyBtnLabel
+      if (el.copyLabel) el.copyLabel.textContent = tr.copyBtnLabel
       el.copyBtn.classList.remove("btn--copied")
       el.copied?.classList.add("hidden")
     }, 2500)
@@ -249,7 +236,7 @@ async function copyLink() {
 /** Initializes share-modal event listeners. */
 export function initShare(getState) {
   const el = getEls()
-  setModalAccessibility(el.modal, false)
+  prepareModal(el.modal)
   el.openBtn?.addEventListener("click",  () => openShareModal(getState()))
   el.closeBtn?.addEventListener("click", closeShareModal)
   el.overlay?.addEventListener("click",  closeShareModal)

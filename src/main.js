@@ -14,9 +14,9 @@
 import { $id, $all, debounce, splitComma } from "./modules/Utils.js"
 import { normalizeResumeState, hasResumeContent } from "./modules/Schema.js"
 import { t, currentLang, setLang }       from "./modules/I18n.js"
-import { showToast, showConfirm, updateATSBar } from "./modules/Ui.js"
+import { showToast, showConfirm, updateATSBar, openModal, closeModal, createFocusTrap } from "./modules/Ui.js"
 import { saveData, loadData, clearData, createAutosave, backupData } from "./modules/Storage.js"
-import { postApi } from "./modules/ApiClient.js"
+import { postJson } from "./modules/ApiClient.js"
 import { renderFullPreview }             from "./modules/Preview.js"
 import { calculateATSScore }             from "./modules/Ats.js"
 import { exportPDF }                     from "./modules/Pdf.js"
@@ -289,18 +289,31 @@ function applyTranslation(lang) {
     if (inputs[inputKey]) inputs[inputKey].placeholder = tr[trKey]
   })
 
-  // Button text updates
+  // Button text updates — always target the label SPAN, never the button
+  // itself, so embedded SVG icons survive language switches.
   const buttonMap = {
-    addEducationBtn:    "addEducation",
-    addExperienceBtn:   "addExperience",
-    addProjectBtn:      "addProject",
-    addCertificationBtn:"addCertification",
-    addLanguageBtn:     "addLanguage",
-    aiAnalyzeBtn:       "analyzeBtn",
+    addEducationBtnLabel:    "addEducation",
+    addExperienceBtnLabel:   "addExperience",
+    addProjectBtnLabel:      "addProject",
+    addCertificationBtnLabel:"addCertification",
+    addLanguageBtnLabel:     "addLanguage",
+    aiAnalyzeBtn:            "analyzeBtn", // no icon inside — safe
   }
   Object.entries(buttonMap).forEach(([id, trKey]) => {
     const el = $id(id)
     if (el) el.textContent = tr[trKey]
+  })
+
+  // Repeated "Add" buttons need names that say WHAT they add.
+  const addButtonAria = {
+    addEducationBtn:     tr.addEducationAria,
+    addExperienceBtn:    tr.addExperienceAria,
+    addProjectBtn:       tr.addProjectAria,
+    addCertificationBtn: tr.addCertificationAria,
+    addLanguageBtn:      tr.addLanguageAria,
+  }
+  Object.entries(addButtonAria).forEach(([id, label]) => {
+    if (label) $id(id)?.setAttribute("aria-label", label)
   })
 
   const templateLabels = [tr.templateClassic, tr.templateExecutive, tr.templateMinimal]
@@ -346,7 +359,8 @@ function applyTranslation(lang) {
   $id("aiCloseBtn")?.setAttribute("aria-label", tr.closeAiLabel)
   $id("tailorCloseBtn")?.setAttribute("aria-label", tr.closeTailorLabel)
   $id("shareCloseBtn")?.setAttribute("aria-label", tr.closeShareLabel)
-  if ($id("mobilePreviewClose")) $id("mobilePreviewClose").textContent = tr.previewClose
+  const previewCloseLabel = $id("mobilePreviewCloseLabel")
+  if (previewCloseLabel) previewCloseLabel.textContent = tr.previewClose
 
   // Direction & lang attribute
   document.documentElement.lang = lang
@@ -375,7 +389,8 @@ function updateThemeControl() {
   const toggle = $id("themeToggle")
   const label = $id("themeLabel")
   if (label) label.textContent = theme === "dark" ? tr.themeLight : tr.themeDark
-  toggle?.setAttribute("aria-pressed", String(theme === "light"))
+  // Semantics shared with Theme.js: pressed = dark mode is active.
+  toggle?.setAttribute("aria-pressed", String(theme === "dark"))
   toggle?.setAttribute("title", theme === "dark" ? tr.themeLight : tr.themeDark)
 }
 
@@ -421,19 +436,46 @@ function initMobilePreviewToggle() {
   const previewPanel = document.querySelector(".preview-panel")
   if (!toggleBtn || !previewPanel) return
 
+  // On mobile the preview is a full-screen dialog and uses the shared modal
+  // system (focus trap, inert background, scroll lock, focus restoration).
+  // On desktop it is ordinary page content, so every dialog attribute must
+  // be removed again on close.
+  const focusTrap = createFocusTrap(previewPanel)
+
   setMobilePreviewVisibility = visible => {
     mobilePreviewVisible = visible
-    previewPanel.classList.toggle("preview-panel--mobile-visible", visible)
     document.body.classList.toggle("mobile-preview-open", visible)
     toggleBtn.setAttribute("aria-expanded", String(visible))
-    previewPanel.setAttribute("aria-modal", String(visible))
     if (label) label.textContent = visible ? t().previewToggleHide : t().previewToggleShow
-    if (visible) requestAnimationFrame(() => closeBtn?.focus())
-    else toggleBtn.focus()
+
+    if (visible) {
+      previewPanel.setAttribute("role", "dialog")
+      previewPanel.setAttribute("aria-modal", "true")
+      previewPanel.setAttribute("aria-label", t().previewRegionLabel)
+      openModal(previewPanel, null, closeBtn ?? previewPanel, "preview-panel--mobile-visible")
+      focusTrap.activate()
+    } else {
+      focusTrap.deactivate()
+      closeModal(previewPanel, null, toggleBtn, "preview-panel--mobile-visible")
+      // Restore plain-content semantics for desktop layouts.
+      previewPanel.removeAttribute("role")
+      previewPanel.removeAttribute("aria-modal")
+      previewPanel.removeAttribute("aria-label")
+      previewPanel.removeAttribute("aria-hidden")
+      previewPanel.inert = false
+      previewPanel.removeAttribute("inert")
+    }
   }
 
   toggleBtn.addEventListener("click", () => setMobilePreviewVisibility(!mobilePreviewVisible))
   closeBtn?.addEventListener("click", () => setMobilePreviewVisibility(false))
+
+  // Leaving the mobile breakpoint while the dialog is open must release
+  // the scroll lock and modal isolation.
+  const wideViewport = window.matchMedia("(min-width: 960px)")
+  wideViewport.addEventListener?.("change", event => {
+    if (event.matches && mobilePreviewVisible) setMobilePreviewVisibility(false)
+  })
 }
 
 // ─── Escape Key Handler ───────────────────────────────────────────────────────
@@ -476,12 +518,12 @@ async function handleOnboardingAI(data) {
   const skillsBefore  = inputs.skills?.value ?? ""
 
   try {
-    const result = await postApi("/api/generate-onboarding", {
+    const { data: result } = await postJson("/api/generate-onboarding", {
       lang,
       onboardingData: { name, role, profileType },
       // name is accepted for backward compatibility but the server
       // no longer forwards it to the AI provider.
-    })
+    }, { key: "/api/generate-onboarding" })
 
     let skippedAny = false
     if (inputs.summary && result.summary) {
@@ -602,7 +644,12 @@ function initSectionNavigation() {
     button.addEventListener("click", () => {
       const target = $id(button.dataset.sectionTarget)
       if (!target) return
-      $all(".section-nav-btn").forEach(item => item.classList.toggle("active", item === button))
+      $all(".section-nav-btn").forEach(item => {
+        const isActive = item === button
+        item.classList.toggle("active", isActive)
+        if (isActive) item.setAttribute("aria-current", "true")
+        else item.removeAttribute("aria-current")
+      })
       target.scrollIntoView({ behavior: "smooth", block: "start" })
       requestAnimationFrame(() => target.querySelector("input, textarea, select, button")?.focus({ preventScroll: true }))
     })

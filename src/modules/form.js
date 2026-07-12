@@ -321,8 +321,8 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   langSel.className = "language-name"
   LANGUAGE_OPTIONS.forEach(lang => {
     const opt = document.createElement("option")
-    opt.value = lang
-    opt.textContent = lang
+    opt.value = lang // canonical English value — schema/share compatible
+    opt.textContent = tr.languageNames?.[lang] ?? lang
     if (lang === selectedLanguage) opt.selected = true
     langSel.appendChild(opt)
   })
@@ -339,8 +339,8 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   levelSel.className = "language-level"
   LEVEL_OPTIONS.forEach(level => {
     const opt = document.createElement("option")
-    opt.value = level
-    opt.textContent = level
+    opt.value = level // canonical English value — schema/share compatible
+    opt.textContent = tr.levelNames?.[level] ?? level
     if (level === selectedLevel) opt.selected = true
     levelSel.appendChild(opt)
   })
@@ -453,6 +453,14 @@ export function rebuildDynamicLabels() {
     card.querySelectorAll("[data-field='current']").forEach(chk => {
       const lbl = chk.nextElementSibling
       if (lbl) lbl.textContent = type === "experience" ? tr.currentJobLabel : tr.currentLabel
+    })
+
+    // Re-label language/level option text without touching stored values.
+    card.querySelectorAll("select[data-field='language'] option").forEach(opt => {
+      opt.textContent = tr.languageNames?.[opt.value] ?? opt.value
+    })
+    card.querySelectorAll("select[data-field='level'] option").forEach(opt => {
+      opt.textContent = tr.levelNames?.[opt.value] ?? opt.value
     })
   })
 }

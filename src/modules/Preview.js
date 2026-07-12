@@ -9,7 +9,8 @@
 "use strict"
 
 import { escapeHtml, safeHttpUrl, splitComma, $id } from "./Utils.js"
-import { currentLang }                            from "./I18n.js"
+import { currentLang, t }                         from "./I18n.js"
+import { normalizeDigits }                        from "./Schema.js"
 
 // ─── Preview element references ───────────────────────────────────────────────
 // Cached once — these elements never change between renders.
@@ -200,6 +201,7 @@ export function renderTagsPreview(containerId, sectionId, list) {
   list.forEach(item => {
     const tag = document.createElement("div")
     tag.className   = "tag"
+    tag.setAttribute("role", "listitem") // parent has role="list"
     tag.textContent = item
     container.appendChild(tag)
   })
@@ -214,26 +216,67 @@ export function renderLanguagesPreview(data) {
   if (!valid.length) { hideSection("languagesSection"); return }
   showSection("languagesSection")
 
+  const tr = t()
   valid.forEach(item => {
     const tag = document.createElement("div")
     tag.className   = "tag"
-    tag.textContent = `${item.language} — ${item.level}`
+    tag.setAttribute("role", "listitem")
+    const langName  = tr.languageNames?.[item.language] ?? item.language
+    const levelName = tr.levelNames?.[item.level] ?? item.level
+    tag.textContent = `${langName} — ${levelName}`
     container.appendChild(tag)
   })
 }
 
 // ─── Contact row ──────────────────────────────────────────────────────────────
 
-export function renderContact(fields) {
+/**
+ * Builds the safe link (or null) for a typed contact entry.
+ * Every href goes through validation — never raw user text.
+ */
+function contactHref(type, value) {
+  if (type === "email") {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u.test(value) ? `mailto:${value}` : null
+  }
+  if (type === "phone") {
+    const digits = normalizeDigits(value).replace(/[^\d+]/g, "")
+    return digits.replace(/\D/g, "").length >= 7 ? `tel:${digits}` : null
+  }
+  if (type === "url") {
+    return safeHttpUrl(value)
+  }
+  return null
+}
+
+/**
+ * Renders the contact row from typed entries [{ type, value }].
+ * Email, phone, and profile URLs become real links so the printed
+ * PDF and screen readers can act on them.
+ */
+export function renderContact(entries) {
   const container = pv.contact()
   if (!container) return
   container.innerHTML = ""
 
-  const items = fields.filter(Boolean)
-  items.forEach((item, i) => {
+  const items = entries.filter(entry => entry && entry.value)
+  items.forEach((entry, i) => {
     const span = document.createElement("span")
-    span.className   = "cv-contact-item"
-    span.textContent = item
+    span.className = "cv-contact-item"
+    span.setAttribute("role", "listitem") // parent has role="list"
+
+    const href = contactHref(entry.type, entry.value)
+    if (href) {
+      const a = document.createElement("a")
+      a.href = href
+      a.textContent = entry.value
+      if (entry.type === "url") {
+        a.target = "_blank"
+        a.rel = "noopener noreferrer"
+      }
+      span.appendChild(a)
+    } else {
+      span.textContent = entry.value
+    }
     container.appendChild(span)
 
     if (i < items.length - 1) {
@@ -266,8 +309,14 @@ export function renderFullPreview(formState) {
   if (nameEl) nameEl.textContent = name || (isAr ? "اسمك" : "Your Name")
   if (roleEl) roleEl.textContent = role || (isAr ? "المسمى الوظيفي" : "Target Role")
 
-  // Contact bar
-  renderContact([email, phone, location, linkedin, github])
+  // Contact bar — typed entries so each value gets the right link kind
+  renderContact([
+    { type: "email", value: email },
+    { type: "phone", value: phone },
+    { type: "text",  value: location },
+    { type: "url",   value: linkedin },
+    { type: "url",   value: github },
+  ])
 
   // Summary
   const summaryEl      = pv.summary()
