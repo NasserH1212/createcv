@@ -11,7 +11,7 @@
 import { escapeHtml, uid } from "./Utils.js"
 import { currentLang, t } from "./I18n.js"
 import { showToast } from "./Ui.js"
-import { postJson } from "./ApiClient.js"
+import { cancelRequest, postJson } from "./ApiClient.js"
 import { AI_INPUT_LIMITS } from "./Schema.js"
 
 const WRITE_KEY = "/api/generate-description"
@@ -23,7 +23,11 @@ const STORAGE_KEY = "cv_ai_writes"
 let volatileUsage = { date: "", count: 0 }
 
 function todayKey() {
-  return new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, "0")
+  const day = String(now.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
 }
 
 function getUsageToday() {
@@ -62,9 +66,10 @@ function getRemainingUses() {
  * Preview/autosave updates flow through the textarea's bubbling `input`
  * event, so no update callback is needed here.
  * @param {HTMLTextAreaElement} descTextarea — the description textarea element
+ * @param {{cardEl?: HTMLElement|null, titleInput?: HTMLInputElement|null}} [context]
  * @returns {HTMLElement} — container element to append after the textarea field
  */
-export function createAiWriteButton(descTextarea) {
+export function createAiWriteButton(descTextarea, context = {}) {
   const container = document.createElement("div")
   container.className = "ai-write-container"
 
@@ -101,9 +106,13 @@ export function createAiWriteButton(descTextarea) {
   form.setAttribute("aria-hidden", "true")
   form.setAttribute("aria-busy", "false")
 
-  // Try to auto-fill job title from the card's title input
-  const cardEl = descTextarea.closest(".item-card")
-  const titleInput = cardEl?.querySelector('[data-field="title"]')
+  // The card is still being assembled when this helper runs, so the caller
+  // supplies live references instead of relying on closest() too early.
+  const cardEl = context.cardEl ?? descTextarea.closest(".item-card")
+  const titleInput = context.titleInput ?? cardEl?.querySelector('[data-field="title"]')
+  cardEl?.addEventListener("createcv:before-remove", () => {
+    cancelRequest(WRITE_KEY, "Destination removed")
+  }, { once: true })
 
   form.innerHTML = `
     <div class="ai-write-fields">

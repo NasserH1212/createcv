@@ -5,6 +5,9 @@ dist/
 .claude/
 .eslintcache
 coverage/
+playwright-report/
+test-results/
+.playwright/
 
 # Environment files — every variant except the template
 .env

@@ -9,6 +9,7 @@
 "use strict"
 
 import { splitComma } from "./Utils.js"
+import { isValidEmail, isValidPhone, safeWebUrl } from "./Schema.js"
 
 /**
  * Calculates an ATS completeness score from the form state.
@@ -22,13 +23,13 @@ export function calculateATSScore(state = {}) {
   // Personal info (35 points)
   if (state.name?.trim())     score += 10
   if (state.role?.trim())     score += 10
-  if (state.email?.trim())    score +=  7
-  if (state.phone?.trim())    score +=  5
+  if (isValidEmail(state.email?.trim())) score += 7
+  if (isValidPhone(state.phone?.trim())) score += 5
   if (state.location?.trim()) score +=  3
 
   // Online presence (5 points)
-  if (state.linkedin?.trim()) score += 3
-  if (state.github?.trim())   score += 2
+  if (safeWebUrl(state.linkedin?.trim())) score += 3
+  if (safeWebUrl(state.github?.trim()))   score += 2
 
   // Graduates are evaluated on education/projects instead of being required
   // to already have professional experience.

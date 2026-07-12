@@ -3191,6 +3191,18 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
 }
 
 @media (max-width: 520px) {
+  .preview-panel--mobile-visible .panel-header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .preview-panel--mobile-visible .preview-actions {
+    width: 100%;
+    justify-content: space-between;
+    overflow-x: visible;
+  }
+  .preview-panel--mobile-visible .preview-live-badge { display: none; }
+  .preview-panel--mobile-visible .preview-close-btn { flex: 0 0 auto; }
   .quality-overview {
     display: flex;
     overflow-x: auto;

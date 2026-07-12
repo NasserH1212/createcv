@@ -24,6 +24,7 @@ const utilsUrl = moduleUrl(
 async function loadAts() {
   const source = readSource("src/modules/Ats.js")
     .replace("./Utils.js", utilsUrl)
+    .replace("./Schema.js", schemaUrl)
   return import(moduleUrl(source))
 }
 
@@ -123,6 +124,16 @@ test("graduate ATS scoring replaces required experience with projects", async ()
 
   assert.equal(graduateScore, 100)
   assert.equal(experiencedScore, 77)
+
+  const invalidContactsScore = calculateATSScore({
+    name: "Sara",
+    role: "Engineer",
+    email: "not-an-email",
+    phone: "123",
+    linkedin: "javascript:alert(1)",
+    github: "/relative",
+  })
+  assert.equal(invalidContactsScore, 20)
 })
 
 test("storage reports outcomes and autosave flushes/cancels safely", async () => {

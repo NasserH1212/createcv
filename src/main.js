@@ -282,7 +282,7 @@ function applyTranslation(lang) {
     "skipLinkLabel","exitSharedBtnLabel","makeCopyBtnLabel",
     "previewZoomOutLabel","previewZoomInLabel",
     "shareWhatsappLabel","shareEmailLabel","shareLinkedinLabel",
-    "validationSummaryTitle","validationSummaryMessage",
+    "validationSummaryTitle","validationSummaryMessage","requiredFieldsNoteText",
   ]
 
   staticIds.forEach(id => {

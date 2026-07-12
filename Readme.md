@@ -66,8 +66,8 @@ See [.env.example](.env.example) for the full annotated list. Highlights:
 | `ANTHROPIC_API_KEY` | — | Enables live AI; demo mode otherwise |
 | `ALLOWED_ORIGINS` | production domains | CORS allow-list (**must** match your deployed domain) |
 | `PROXY_MODE` | auto-detected | `railway` (trust 1 hop) or `direct` (trust none) |
-| `AI_RATE_LIMIT_PER_MINUTE/HOUR/DAY` | 5 / 20 / 50 | Per-client AI quotas |
-| `AI_MAX_CONCURRENT_GLOBAL/PER_CLIENT` | 4 / 1 | Concurrency caps |
+| `AI_RATE_LIMIT_PER_MINUTE/HOUR/DAY` | 5 / 25 / 75 | Per-client and IP AI quotas |
+| `AI_MAX_CONCURRENT_GLOBAL/PER_CLIENT` | 8 / 1 | Concurrency caps |
 | `AI_QUOTA_STORE` | `memory` (`redis` if `REDIS_URL` set) | Quota backend |
 | `API_BODY_LIMIT_BYTES` | 262144 | Fits a maximum-size Arabic UTF-8 resume |
 | `SHUTDOWN_GRACE_MS` | 10000 | Drain window on SIGTERM/SIGINT |
@@ -118,9 +118,11 @@ fast instead of degrading silently. API keys are never printed.
   with `X-Robots-Tag: noindex, nofollow`, a restrictive referrer policy,
   private cache-control, and open in a read-only mode that cannot touch the
   viewer's own saved resume ("Make a copy" imports explicitly).
-- **CSP:** no inline scripts anywhere (`script-src 'self'`). Inline *styles*
-  remain allowed (`style-src 'unsafe-inline'`) — the remaining documented
-  CSP relaxation, needed for dynamic style attributes.
+- **CSP:** executable scripts are self-hosted; the static JSON-LD block is
+  authorized by its SHA-256 hash. Arbitrary inline scripts and script
+  attributes are blocked. Inline *style attributes* remain allowed through
+  `style-src-attr 'unsafe-inline'` — the documented residual relaxation for
+  the few runtime style properties.
 - **Storage:** localStorage writes are verified and rolled back on failure;
   corrupt data is quarantined and recovered from a last-known-good backup;
   legacy formats migrate automatically.
@@ -147,6 +149,8 @@ a static fallback scale applies if JavaScript is disabled.
 - **Prompt injection** is mitigated, not eliminated (see above).
 - **In-memory quotas** are per-process (see Railway scaling caveat).
 - `tests/e2e` Playwright specs require `npx playwright install` once.
+- Browser-print pagination, screen-reader output, and Railway's live proxy
+  headers still require the manual checks in `docs/QA_CHECKLIST.md`.
 
 ## License
 

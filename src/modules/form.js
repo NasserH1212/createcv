@@ -98,6 +98,7 @@ function appendCard(card, type, container) {
 
 function removeCard(card, type, onUpdate) {
   const nearbyCard = card.nextElementSibling || card.previousElementSibling
+  card.dispatchEvent(new CustomEvent("createcv:before-remove"))
   card.remove()
   updateAddButtonState(type)
   onUpdate?.()
@@ -254,7 +255,7 @@ export function createExperience(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("experience", tr.experienceCardTitle)
 
-  const { wrapper: titleW }                    = makeField(tr.jobTitleLabel, { type:"text", value: data.title   || "", placeholder:"Frontend Developer", maxlength: EXP.title.max, autocomplete:"organization-title" }, "title")
+  const { wrapper: titleW, input: titleIn }    = makeField(tr.jobTitleLabel, { type:"text", value: data.title   || "", placeholder:"Frontend Developer", maxlength: EXP.title.max, autocomplete:"organization-title" }, "title")
   const { wrapper: companyW }                  = makeField(tr.companyLabel,  { type:"text", value: data.company || "", placeholder:"Acme Corp", maxlength: EXP.company.max, autocomplete:"organization" },          "company")
   const { wrapper: startW }                    = makeField(tr.startLabel,    { type:"text", value: data.start   || "", placeholder:"Jan 2022", maxlength: EXP.start.max },           "start")
   const { wrapper: endW,     input: endIn }     = makeField(tr.endLabel,      { type:"text", value: data.end     || "", placeholder:"Present", maxlength: EXP.end.max },            "end")
@@ -271,7 +272,7 @@ export function createExperience(data = {}, onUpdate) {
   const currentChk = makeCurrentCheckbox(tr.currentJobLabel, endIn, isCurrent)
 
   // AI Write button for description
-  const aiWriteEl = createAiWriteButton(descIn)
+  const aiWriteEl = createAiWriteButton(descIn, { cardEl: card, titleInput: titleIn })
 
   const topGrid = makeGrid()
   topGrid.append(titleW, companyW, startW, endW)

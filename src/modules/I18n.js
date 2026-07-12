@@ -78,6 +78,7 @@ export const i18n = {
     labelSummary:         "Professional Summary",
     labelSkills:          "Skills",
     labelLanguages:       "Languages",
+    requiredFieldsNoteText:"Required fields",
 
     // ── Hints ─────────────────────────────────────────────
     summaryHint:          "Keep it clear, direct, and relevant to the target job.",
@@ -401,6 +402,7 @@ export const i18n = {
     labelSummary:         "الملخص المهني",
     labelSkills:          "المهارات",
     labelLanguages:       "اللغات",
+    requiredFieldsNoteText:"الحقول المطلوبة",
 
     summaryHint:          "اجعله واضحاً ومختصراً ومتعلقاً بالوظيفة المستهدفة.",
     skillsHint:           "افصل كل مهارة بفاصلة.",
