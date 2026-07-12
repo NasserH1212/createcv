@@ -1,51 +1,51 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CreateCV | Professional ATS Resume Builder</title>
 
   <!-- Primary meta -->
-  <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, live preview, autosave, AI analysis, and a print-ready PDF workflow." />
-  <meta name="theme-color" content="#FBF7F1" />
-  <meta id="robotsMeta" name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, live preview, autosave, AI analysis, and a print-ready PDF workflow.">
+  <meta name="theme-color" content="#FBF7F1">
+  <meta id="robotsMeta" name="robots" content="index, follow, max-image-preview:large">
   <!-- Share links carry resume data in the URL; never leak it via Referer. -->
-  <meta name="referrer" content="no-referrer" />
-  <link rel="canonical" href="https://createcvpro.com/" />
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://createcvpro.com/">
 
   <!-- Open Graph -->
-  <meta property="og:title"       content="CreateCV | Professional ATS Resume Builder" />
-  <meta property="og:description" content="Build a professional ATS-friendly resume in minutes. Bilingual Arabic + English, AI-powered, with live preview and a print-ready PDF workflow." />
-  <meta property="og:type"        content="website" />
-  <meta property="og:url"         content="https://createcvpro.com/" />
-  <meta property="og:image"       content="https://createcvpro.com/assets/og-image.svg" />
-  <meta property="og:image:width"  content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta property="og:locale"      content="en_US" />
-  <meta property="og:locale:alternate" content="ar_SA" />
+  <meta property="og:title"       content="CreateCV | Professional ATS Resume Builder">
+  <meta property="og:description" content="Build a professional ATS-friendly resume in minutes. Bilingual Arabic + English, AI-powered, with live preview and a print-ready PDF workflow.">
+  <meta property="og:type"        content="website">
+  <meta property="og:url"         content="https://createcvpro.com/">
+  <meta property="og:image"       content="https://createcvpro.com/assets/og-image.svg">
+  <meta property="og:image:width"  content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale"      content="en_US">
+  <meta property="og:locale:alternate" content="ar_SA">
 
   <!-- Twitter Card -->
-  <meta name="twitter:card"        content="summary_large_image" />
-  <meta name="twitter:title"       content="CreateCV | Professional ATS Resume Builder" />
-  <meta name="twitter:description" content="Build ATS-friendly bilingual resumes in minutes. AI analysis, live preview, and print-ready PDF output." />
-  <meta name="twitter:image"       content="https://createcvpro.com/assets/og-image.svg" />
+  <meta name="twitter:card"        content="summary_large_image">
+  <meta name="twitter:title"       content="CreateCV | Professional ATS Resume Builder">
+  <meta name="twitter:description" content="Build ATS-friendly bilingual resumes in minutes. AI analysis, live preview, and print-ready PDF output.">
+  <meta name="twitter:image"       content="https://createcvpro.com/assets/og-image.svg">
 
   <!-- Icons / PWA -->
-  <link rel="icon"             href="/favicon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.svg" />
-  <link rel="manifest"         href="/manifest.json" />
+  <link rel="icon"             href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.svg">
+  <link rel="manifest"         href="/manifest.json">
 
   <!-- Fonts: Instrument Serif (display) + Geist (UI) + Geist Mono (numeric)
        + Reem Kufi (Arabic display) + Noto Sans Arabic (Arabic body). -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Reem+Kufi:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Reem+Kufi:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Synchronous local bootstrap prevents a light/dark flash without inline script. -->
   <script src="/theme-init.js"></script>
 
   <!-- App styles -->
-  <link rel="stylesheet" href="/styles/main.css" />
+  <link rel="stylesheet" href="/styles/main.css">
 
   <!-- Structured Data -->
   <script type="application/ld+json">
@@ -177,7 +177,7 @@
   </aside>
 
   <!-- ═══ ONBOARDING WIZARD ═══ -->
-  <div id="onboardingOverlay" class="onboarding-overlay hidden" aria-hidden="true">
+  <div id="onboardingOverlay" class="onboarding-overlay hidden">
     <div class="onboarding-wizard" role="dialog" aria-modal="true" aria-labelledby="wizardTitle" aria-describedby="wizardSubtitle" tabindex="-1">
 
       <button type="button" id="wizardSkipBtn" class="onboarding-skip">Skip for now</button>
@@ -213,11 +213,11 @@
         <div class="wizard-fields">
           <div class="wizard-field">
             <label id="wizardLabelName" for="wizardName">Your Name</label>
-            <input id="wizardName" type="text" placeholder="Enter your full name" maxlength="100" autocomplete="name" />
+            <input id="wizardName" type="text" placeholder="Enter your full name" maxlength="100" autocomplete="name">
           </div>
           <div class="wizard-field">
             <label id="wizardLabelRole" for="wizardRole">Target Job Title</label>
-            <input id="wizardRole" type="text" placeholder="e.g. Software Engineer" maxlength="100" />
+            <input id="wizardRole" type="text" placeholder="e.g. Software Engineer" maxlength="100">
           </div>
           <div class="wizard-field">
             <label id="wizardLabelProfile">I am a...</label>
@@ -250,17 +250,17 @@
         <div class="wizard-start-buttons">
           <button type="button" id="wizardStartScratch" class="wizard-start-btn wizard-start-btn--secondary">
             <span class="wizard-start-icon" aria-hidden="true"><svg class="icon icon-lg"><use href="#i-pencil"/></svg></span>
-            <div>
+            <span class="wizard-start-copy">
               <span id="wizardStartScratchLabel">Start from Scratch</span>
               <small id="wizardStartScratchDesc">Fill in your details manually</small>
-            </div>
+            </span>
           </button>
           <button type="button" id="wizardStartAI" class="wizard-start-btn wizard-start-btn--primary">
             <span class="wizard-start-icon" aria-hidden="true"><svg class="icon icon-lg"><use href="#i-wand"/></svg></span>
-            <div>
+            <span class="wizard-start-copy">
               <span id="wizardStartAILabel">Let AI Help Me Start</span>
               <small id="wizardStartAIDesc">AI will suggest a summary and skills without inventing experience</small>
-            </div>
+            </span>
           </button>
         </div>
         <p id="wizardPrivacyNote" class="wizard-privacy-note">Your resume stays on this device unless you choose an AI or sharing feature.</p>
@@ -393,7 +393,7 @@
           </div>
         </div>
 
-        <div class="quality-overview" aria-label="Resume quality overview">
+        <div class="quality-overview" role="group" aria-label="Resume quality overview">
           <div class="quality-card score-box"
                role="meter"
                aria-valuenow="0"
@@ -424,7 +424,7 @@
           </div>
         </div>
 
-        <div class="progress-steps" id="progressChecklist" aria-label="Resume essentials"></div>
+        <div class="progress-steps" id="progressChecklist" role="group" aria-label="Resume essentials"></div>
 
         <!-- Populated only when a print/export attempt fails validation. -->
         <div id="validationSummary"
@@ -462,27 +462,27 @@
               <div class="field">
                 <label id="labelFullName" for="fullName"><span id="labelFullNameText">Full Name</span> <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="fullName" type="text" placeholder="Enter your full name"
-                       autocomplete="name" required aria-required="true" aria-describedby="requiredFieldsNote fullNameError" maxlength="100" />
+                       autocomplete="name" required aria-required="true" aria-describedby="requiredFieldsNote fullNameError" maxlength="100">
                 <small id="fullNameError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
                 <label id="labelTargetRole" for="targetRole"><span id="labelTargetRoleText">Target Role</span> <span class="required-indicator" aria-hidden="true">*</span></label>
-                <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="requiredFieldsNote targetRoleError" maxlength="100" />
+                <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="requiredFieldsNote targetRoleError" maxlength="100">
                 <small id="targetRoleError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
                 <label id="labelEmail" for="email">Email</label>
-                <input id="email" type="email" placeholder="name@example.com" autocomplete="email" inputmode="email" aria-describedby="emailError" maxlength="120" />
+                <input id="email" type="email" placeholder="name@example.com" autocomplete="email" inputmode="email" aria-describedby="emailError" maxlength="120">
                 <small id="emailError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
                 <label id="labelPhone" for="phone">Phone</label>
-                <input id="phone" type="tel" placeholder="+966 5X XXX XXXX" autocomplete="tel" inputmode="tel" aria-describedby="phoneError" maxlength="30" />
+                <input id="phone" type="tel" placeholder="+966 5X XXX XXXX" autocomplete="tel" inputmode="tel" aria-describedby="phoneError" maxlength="30">
                 <small id="phoneError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
                 <label id="labelLocation" for="location">Location</label>
-                <input id="location" type="text" placeholder="Saudi Arabia" maxlength="100" />
+                <input id="location" type="text" placeholder="Saudi Arabia" maxlength="100">
               </div>
               <div class="field">
                 <label id="labelProfileType" for="profileType">Profile Type</label>
@@ -493,12 +493,12 @@
               </div>
               <div class="field">
                 <label id="labelLinkedin" for="linkedin">LinkedIn</label>
-                <input id="linkedin" type="url" inputmode="url" placeholder="linkedin.com/in/yourname" aria-describedby="linkedinError" maxlength="200" />
+                <input id="linkedin" type="url" inputmode="url" placeholder="linkedin.com/in/yourname" aria-describedby="linkedinError" maxlength="200">
                 <small id="linkedinError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
                 <label id="labelGithub" for="github">GitHub / Portfolio</label>
-                <input id="github" type="url" inputmode="url" placeholder="github.com/yourname" aria-describedby="githubError" maxlength="200" />
+                <input id="github" type="url" inputmode="url" placeholder="github.com/yourname" aria-describedby="githubError" maxlength="200">
                 <small id="githubError" class="field-error" aria-live="polite"></small>
               </div>
             </div>
@@ -590,7 +590,7 @@
           <section class="form-block" id="skillsFormSection" aria-labelledby="sectionSkillsLanguages">
             <div class="form-block-head">
               <div>
-                <h3 id="sectionSkillsLanguages">Skills & Languages</h3>
+                <h3 id="sectionSkillsLanguages">Skills &amp; Languages</h3>
                 <p id="skillsSectionHint">Use specific keywords that appear in your target roles.</p>
               </div>
             </div>
@@ -601,7 +601,7 @@
             </div>
             <div class="field" role="group" aria-labelledby="labelLanguages" aria-describedby="languagesHint">
               <div id="labelLanguages" class="field-group-label">Languages</div>
-              <div id="languagesContainer" role="list" aria-labelledby="labelLanguages"></div>
+              <ul id="languagesContainer" class="language-list" aria-labelledby="labelLanguages"></ul>
               <button type="button" id="addLanguageBtn" class="btn btn-soft btn-sm add-lang-btn" aria-label="Add language">
                 <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg> <span id="addLanguageBtnLabel">Add Language</span>
               </button>
@@ -615,7 +615,6 @@
 
     <!-- Preview -->
     <section id="previewPanel" class="preview-panel"
-             role="region"
              aria-labelledby="previewTitle"
              data-mobile-dialog
              tabindex="-1">
@@ -722,7 +721,7 @@
           <p id="tailorDesc" class="tailor-desc">Paste the job description below and AI will tailor your resume to match it.</p>
           <div class="field">
             <label id="tailorJobTitleLabel" for="tailorJobTitle">Job Title (optional)</label>
-            <input id="tailorJobTitle" type="text" placeholder="e.g. Senior Software Engineer" maxlength="150" />
+            <input id="tailorJobTitle" type="text" placeholder="e.g. Senior Software Engineer" maxlength="150">
           </div>
           <div class="field">
             <label id="tailorJobDescLabel" for="tailorJobDesc">Job Description</label>
@@ -765,7 +764,7 @@
       <div class="share-modal-body">
         <p id="shareModalDesc">Anyone with this link can view your resume. Copy and share it anywhere.</p>
         <div class="share-link-box">
-          <input type="text" id="shareLinkInput" class="share-link-input" readonly aria-label="Share link" />
+          <input type="text" id="shareLinkInput" class="share-link-input" readonly aria-label="Share link">
           <button type="button" id="copyLinkBtn" class="btn btn-primary">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-copy"/></svg>
             <span id="copyLinkBtnLabel">Copy</span>

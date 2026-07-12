@@ -28,7 +28,10 @@ class MemoryQuotaStore extends QuotaStore {
   prune() {
     const now = this.now()
     for (const [key, entry] of this.counters) if (entry.expiresAt <= now) this.counters.delete(key)
-    for (const [key, entry] of this.concurrent) if (entry.expiresAt <= now || entry.count <= 0) this.concurrent.delete(key)
+    for (const [key, entry] of this.concurrent) {
+      for (const [token, expiresAt] of entry.holders) if (expiresAt <= now) entry.holders.delete(token)
+      if (entry.holders.size === 0) this.concurrent.delete(key)
+    }
     for (const [key, entry] of this.duplicates) if (entry.expiresAt <= now) this.duplicates.delete(key)
   }
 
@@ -74,26 +77,26 @@ class MemoryQuotaStore extends QuotaStore {
 
     for (const entry of entries) {
       const current = this.concurrent.get(entry.key)
-      if (current && current.expiresAt > now && current.count >= entry.limit) return null
+      if (current && current.holders.size >= entry.limit) return null
     }
 
     const keys = []
+    const token = crypto.randomUUID()
     for (const entry of entries) {
-      const current = this.concurrent.get(entry.key) || { count: 0, expiresAt: now + ttlMs }
-      current.count += 1
-      current.expiresAt = now + ttlMs
+      const current = this.concurrent.get(entry.key) || { holders: new Map() }
+      current.holders.set(token, now + ttlMs)
       this.concurrent.set(entry.key, current)
       keys.push(entry.key)
     }
-    return { keys }
+    return { keys, token }
   }
 
   async release(handle) {
     for (const key of handle?.keys || []) {
       const current = this.concurrent.get(key)
       if (!current) continue
-      current.count -= 1
-      if (current.count <= 0) this.concurrent.delete(key)
+      current.holders.delete(handle.token)
+      if (current.holders.size === 0) this.concurrent.delete(key)
     }
   }
 
@@ -142,14 +145,17 @@ return {1, retry}
 `
 
 const ACQUIRE_SCRIPT = `
+local now = tonumber(ARGV[1])
+local token = ARGV[2]
+local ttl = tonumber(ARGV[3])
 for i, key in ipairs(KEYS) do
-  local count = tonumber(redis.call('GET', key) or '0')
-  local limit = tonumber(ARGV[i])
+  redis.call('ZREMRANGEBYSCORE', key, '-inf', now)
+  local count = redis.call('ZCARD', key)
+  local limit = tonumber(ARGV[i + 3])
   if count >= limit then return 0 end
 end
-local ttl = tonumber(ARGV[#KEYS + 1])
 for _, key in ipairs(KEYS) do
-  redis.call('INCR', key)
+  redis.call('ZADD', key, now + ttl, token)
   redis.call('PEXPIRE', key, ttl)
 end
 return 1
@@ -157,8 +163,8 @@ return 1
 
 const RELEASE_SCRIPT = `
 for _, key in ipairs(KEYS) do
-  local count = tonumber(redis.call('GET', key) or '0')
-  if count <= 1 then redis.call('DEL', key) else redis.call('DECR', key) end
+  redis.call('ZREM', key, ARGV[1])
+  if redis.call('ZCARD', key) == 0 then redis.call('DEL', key) end
 end
 return 1
 `
@@ -196,15 +202,18 @@ class RedisQuotaStore extends QuotaStore {
 
   async acquire(entries, ttlMs) {
     const keys = entries.map(entry => this.key(entry.key))
+    const token = crypto.randomUUID()
     const result = await this.client.eval(ACQUIRE_SCRIPT, {
       keys,
-      arguments: [...entries.map(entry => String(entry.limit)), String(ttlMs)],
+      arguments: [String(Date.now()), token, String(ttlMs), ...entries.map(entry => String(entry.limit))],
     })
-    return Number(result) === 1 ? { keys } : null
+    return Number(result) === 1 ? { keys, token } : null
   }
 
   async release(handle) {
-    if (handle?.keys?.length) await this.client.eval(RELEASE_SCRIPT, { keys: handle.keys, arguments: [] })
+    if (handle?.keys?.length && handle.token) {
+      await this.client.eval(RELEASE_SCRIPT, { keys: handle.keys, arguments: [handle.token] })
+    }
   }
 
   async claimDuplicate(key, ttlMs) {

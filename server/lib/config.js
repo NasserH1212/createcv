@@ -120,7 +120,7 @@ function readConfig(env = process.env) {
     quotaNamespace: String(env.AI_QUOTA_NAMESPACE || "createcv:quota").replace(/[^a-zA-Z0-9:_-]/gu, "").slice(0, 64) || "createcv:quota",
     anthropicApiKey: env.ANTHROPIC_API_KEY || "",
     anthropicModel,
-    cspUnsafeInline: parseBoolean(env, "CSP_ALLOW_UNSAFE_INLINE", true),
+    cspUnsafeInline: parseBoolean(env, "CSP_ALLOW_UNSAFE_INLINE", false),
   })
 }
 

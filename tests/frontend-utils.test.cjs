@@ -296,10 +296,7 @@ test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
     profileType: "graduate", lang: "ar", template: "classic",
     education: [{ degree: "بكالوريوس", university: "جامعة", current: false }],
     experience: [],
-    projects: [
-      { name: "آمن", url: "example.com/work", desc: "وصف" },
-      { name: "غير آمن", url: "javascript:alert(1)", desc: "" },
-    ],
+    projects: [{ name: "آمن", url: "example.com/work", desc: "وصف" }],
     certifications: [], languages: [{ language: "العربية", level: "اللغة الأم" }],
   }
 
@@ -313,9 +310,23 @@ test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
   const decoded = share.decodeShareLink()
   assert.equal(decoded.name, state.name)
   assert.equal(decoded.projects[0].url, "https://example.com/work")
-  assert.equal(decoded.projects[1].url, "")
   assert.equal(decoded.education[0].current, false)
   assert.equal(global.__shareToasts.length, 0)
+
+  // Strict mode REFUSES to encode unsafe URLs (clear error, no silent
+  // stripping) — the user is told instead of losing data invisibly.
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const unsafe = share.generateShareLink({
+      ...state,
+      projects: [{ name: "غير آمن", url: "javascript:alert(1)", desc: "" }],
+    })
+    assert.equal(unsafe, "")
+    assert.equal(global.__shareToasts.at(-1)[1], "error")
+  } finally {
+    console.error = originalError
+  }
 })
 
 test("share decoder safely supports legacy base64 and rejects bad data", async () => {

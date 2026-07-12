@@ -1368,6 +1368,8 @@ html[data-theme="dark"] .field select {
 
 .add-lang-btn { margin-top: 12px; }
 
+.language-list { list-style: none; margin: 0; padding: 0; }
+
 .section-empty-state {
   display: grid;
   min-height: 132px;
@@ -2757,7 +2759,7 @@ html[dir="rtl"] .wizard-step h2 { font-family: var(--font-ar-display); font-weig
   border-color: transparent;
   box-shadow: var(--shadow-primary);
 }
-.wizard-start-btn > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wizard-start-btn .wizard-start-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wizard-start-btn span {
   font-family: var(--font-ui);
   font-weight: 600;

@@ -6,7 +6,7 @@
 2. **Truth over spectacle:** AI output is advisory, explicitly labelled, and never invents personal facts.
 3. **Readable by people and machines:** the preview and PDF remain semantic, selectable text.
 4. **Bilingual by default:** components work in LTR and RTL without separate layouts.
-5. **Calm confidence:** restrained indigo accents, neutral surfaces, clear status colors, and minimal motion.
+5. **Calm confidence:** the Ember palette — warm parchment surfaces with restrained burnt-orange accents, clear status colors, and minimal motion.
 
 ## Color roles
 
@@ -19,8 +19,8 @@ The interface uses semantic CSS tokens rather than hard-coded component colors.
 | Surface | subtle cool gray | soft navy | Inputs and secondary areas |
 | Text | near-black navy | near-white | Primary copy |
 | Muted | slate | light slate | Hints and secondary labels |
-| Primary | indigo | lighter indigo | Selection, links, focus, progress |
-| Primary action | accessible indigo | accessible indigo | Export and affirmative actions |
+| Primary | burnt orange #C2410C | orange #F97316 | Selection, links, focus, progress |
+| Primary action | burnt orange | orange | Print/export and affirmative actions |
 | Success | green | mint green | Saved/complete states |
 | Warning | amber | warm amber | Demo and caution states |
 | Danger | red | light red | Validation and destructive actions |
@@ -29,8 +29,8 @@ Text and interactive states must meet WCAG AA contrast. Color is always paired w
 
 ## Typography
 
-- UI Latin: **Plus Jakarta Sans** with system fallbacks.
-- UI Arabic: **Noto Sans Arabic** with system fallbacks.
+- UI Latin: **Geist** with system fallbacks; display headings in **Instrument Serif**.
+- UI Arabic: **Noto Sans Arabic** body with **Reem Kufi** display headings.
 - Resume document: conservative, ATS-safe system/font stack.
 - Body text: 14–16 px depending on context, never below 12 px for meaningful UI content.
 - Headings use a compact scale and weight contrast rather than oversized display type.

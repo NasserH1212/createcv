@@ -1,144 +1,153 @@
-# CreateCV v3.0 — Production-Ready ATS Resume Builder
+# CreateCV — Bilingual ATS Resume Builder
 
-> Professional bilingual (Arabic + English) ATS resume builder with live preview, AI analysis, PDF export, and share links.
+> Professional Arabic + English resume builder with live preview, AI review,
+> job matching, share links, and print-to-PDF export.
 
-## Project Structure
+**Live:** https://createcvpro.com
 
-```
-createcv/
-├── public/                  # Static assets served by Express
-│   ├── index.html           # Main HTML (semantic, accessible)
-│   ├── styles/
-│   │   └── main.css         # Full stylesheet with dark mode & RTL
-│   ├── assets/              # og-image.png, apple-touch-icon.png
-│   └── favicon.svg
-│
-├── src/                     # ES Module frontend source
-│   ├── main.js              # App entry point — wires modules together
-│   └── modules/
-│       ├── utils.js         # escapeHtml, debounce, uid, $id, $qs, $all
-│       ├── i18n.js          # All translations (en + ar), t(), setLang()
-│       ├── storage.js       # localStorage save/load/clear, autosave
-│       ├── ui.js            # Toast, confirm dialog, modal helpers, focus trap
-│       ├── form.js          # Dynamic card creation with data-field attributes
-│       ├── preview.js       # Live resume preview renderer
-│       ├── ats.js           # ATS score calculator (pure function)
-│       ├── pdf.js           # Lazy html2pdf export
-│       ├── ai.js            # AI panel — client only sends resumeData, no prompt
-│       └── share.js         # Share link encode/decode
-│
-├── server/
-│   └── server.js            # Hardened Express server
-│       ├── Helmet (security headers + CSP)
-│       ├── CORS (locked to ALLOWED_ORIGINS env var)
-│       ├── Rate limiting (60 req/min global, 5 req/min for AI)
-│       ├── Server-side prompt construction (prevents prompt injection)
-│       ├── Input sanitization (Zod-style manual validation)
-│       └── Graceful error handling
-│
-├── .env.example             # Environment variable template
-├── .gitignore
-└── package.json             # express, helmet, express-rate-limit, cors
-```
+## Requirements
 
-## Quick Start
+- **Node.js 24 LTS** (`engines` enforces `>=24.8.0 <25`)
+- No database. Optional Redis for multi-instance AI quotas (see below).
+
+## Quick start
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Set up environment
-cp .env.example .env
-# Edit .env — add your ANTHROPIC_API_KEY
-
-# 3. Run development server
-npm run dev
-# → http://localhost:3001
-
-# 4. Run production
-NODE_ENV=production npm start
+cp .env.example .env        # add ANTHROPIC_API_KEY to enable real AI
+npm run dev                 # http://127.0.0.1:3001
 ```
 
-## Key Improvements in v3.0
+Without an API key every AI feature runs in **clearly-labelled demo mode** —
+useful for development, never silently presented as real analysis.
 
-### Security
-- `helmet.js` adds Content-Security-Policy, X-Frame-Options, and other headers
-- Rate limiting: 5 AI requests/IP/minute, 60 general requests/IP/minute
-- CORS locked to environment-defined origins
-- **Prompt is built server-side** — client can never inject arbitrary AI prompts
-- Request body size limited to 64kb (tightened from 512kb)
-- Input sanitization with per-field max lengths and type validation
+## Testing
 
-### Code Quality
-- Split from 1498-line monolith into 10 focused ES modules
-- `data-field` attributes replace fragile positional index access (`fields[0]`)
-- Single keyboard handler instead of duplicate `keydown` listeners
-- Custom confirm dialog replaces native `confirm()`
-- `location.reload()` replaced with programmatic state reset
-- All i18n in one object — `shareI18n` merged into main `i18n`
-- Autosave decoupled from preview rendering (5s vs 120ms)
-
-### Accessibility
-- Dynamic card labels have proper `for`/`id` associations via `uid()`
-- Focus trap implemented in all modals (AI panel, Share, Confirm)
-- `aria-live="polite"` on AI result panel
-- `aria-expanded` on mobile preview toggle
-- `aria-required` on required fields
-
-### UX
-- Mobile preview toggle button (hidden on desktop, shown below 1200px)
-- "Currently working here" checkbox for Experience and Education
-- Project URL field with link rendering in preview
-- ATS score color managed by CSS classes — not inline JS styles
-
-### Performance
-- `type="module"` on script tag — parsed/executed after HTML (no render-blocking)
-- Toast uses CSS transitions instead of keyframe animations
-- Autosave runs every 5s, not on every keypress
-
-## Environment Variables
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `ANTHROPIC_API_KEY` | No | — | Enables real AI analysis. Without it, demo mode is used. |
-| `PORT` | No | 3001 | Server port |
-| `ALLOWED_ORIGINS` | Yes (prod) | `http://localhost:3001` | Comma-separated list of allowed CORS origins |
-| `NODE_ENV` | No | `development` | Set to `production` for production |
-
-## Deployment (Recommended)
-
-**Option A — Vercel (easiest)**
 ```bash
-# Move to Next.js for full Vercel support (recommended future migration)
+npm run lint        # ESLint (src, server, tests, mjs)
+npm test            # node:test — unit + integration + security suites
+npm run test:html   # html-validate on public pages
+npm run check       # all of the above
+npm run test:e2e    # Playwright browser tests (requires: npx playwright install)
+npm run test:a11y   # axe-core accessibility scan via Playwright
 ```
 
-**Option B — VPS with PM2**
-```bash
-npm install -g pm2
-NODE_ENV=production pm2 start server/server.js --name createcv -i max
-pm2 save
-pm2 startup
+Tests always run with `NODE_ENV=test` and never read a local `.env`,
+so a developer's real API key can never leak into a test run.
+
+## Architecture
+
+```
+public/            Static front end (no build step)
+  theme-init.js    Pre-paint theme bootstrap (external — CSP has no inline scripts)
+src/
+  main.js          Entry point / wiring
+  modules/
+    ResumeSchema.mjs  ★ Canonical schema — the ONLY definition of fields,
+                       limits, enums, normalization, migration. Imported by
+                       the browser, the server, and the tests.
+    Schema.js         Thin re-export of ResumeSchema.mjs
+    ApiClient.js      Single API gateway: timeouts, dedupe, structured errors
+    StateCoordinator  Revision snapshots → AI results never clobber newer edits
+    Storage.js        Versioned envelope, verified writes, quarantine + recovery
+    ...
+server/
+  server.js        Express app (pipeline order documented in-file)
+  lib/             config validation, quota store (memory/Redis), AI guard,
+                   provider client, structured errors, client identity
 ```
 
-**Option C — Docker**
-```dockerfile
-FROM node:20-alpine
-WORKDIR /app
-COPY package*.json .
-RUN npm ci --production
-COPY . .
-EXPOSE 3001
-CMD ["node", "server/server.js"]
-```
+## Environment variables
 
-## Roadmap (Phase 2)
+See [.env.example](.env.example) for the full annotated list. Highlights:
 
-- [ ] Multiple resume storage (localStorage-based, no backend needed)
-- [ ] Job Description ATS keyword matching
-- [ ] "Currently working here" → auto-fill "Present" ✅ (done)
-- [ ] Visual template picker with thumbnails
-- [ ] Dark mode toggle (system preference auto-detected) ✅ (done)
-- [ ] User authentication (Supabase Auth)
-- [ ] Cover letter AI generator
-- [ ] Drag-and-drop section reordering (Sortable.js)
-- [ ] Migration to Next.js + Supabase for SaaS tier
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | Enables live AI; demo mode otherwise |
+| `ALLOWED_ORIGINS` | production domains | CORS allow-list (**must** match your deployed domain) |
+| `PROXY_MODE` | auto-detected | `railway` (trust 1 hop) or `direct` (trust none) |
+| `AI_RATE_LIMIT_PER_MINUTE/HOUR/DAY` | 5 / 20 / 50 | Per-client AI quotas |
+| `AI_MAX_CONCURRENT_GLOBAL/PER_CLIENT` | 4 / 1 | Concurrency caps |
+| `AI_QUOTA_STORE` | `memory` (`redis` if `REDIS_URL` set) | Quota backend |
+| `API_BODY_LIMIT_BYTES` | 262144 | Fits a maximum-size Arabic UTF-8 resume |
+| `SHUTDOWN_GRACE_MS` | 10000 | Drain window on SIGTERM/SIGINT |
+
+Configuration is validated at startup; contradictory values (e.g. request
+timeout below the provider timeout, Redis store without `REDIS_URL`) fail
+fast instead of degrading silently. API keys are never printed.
+
+## Railway deployment
+
+[railway.json](railway.json) provides the build/deploy config:
+
+- **Health checks:** `/api/health/live` (liveness), `/api/health/ready`
+  (readiness — verifies the schema module and critical files; used by the
+  Railway health check so broken instances are restarted / withheld traffic).
+- **Proxy:** Railway terminates TLS at one reverse proxy. `PROXY_MODE=railway`
+  (auto-detected from Railway's env vars) trusts exactly that one hop for the
+  client IP. Forged or rotating `X-Forwarded-For` chains are never trusted —
+  covered by tests.
+- **Scaling caveat:** with the default in-memory quota store, each
+  replica/PM2 worker enforces its own AI quota (effective global limit =
+  limit × workers). Set `REDIS_URL` to enforce a true shared quota. If the
+  Redis store becomes unavailable at runtime, AI requests are **refused**
+  (fail-closed) rather than running unlimited; liveness stays green so the
+  instance is not needlessly restarted.
+- **Shutdown:** SIGTERM → stop accepting connections → abort in-flight
+  provider calls → drain up to `SHUTDOWN_GRACE_MS` → exit. Uncaught
+  exceptions exit non-zero after a fast drain.
+
+## Security & privacy model
+
+- **Request pipeline:** request-ID → CORS (preflights never rate-limited) →
+  early abuse limiter (before body parsing) → content-type gate (415) →
+  256kb JSON parser (413/400) → routes → structured error handler.
+  Every error response carries a stable `code`, safe message, and
+  `requestId`; stack traces and provider bodies are never exposed.
+- **AI privacy:** prompts are built server-side only. Names, emails, phone
+  numbers, locations, and profile URLs are **never** sent to the AI
+  provider. Resume text and job descriptions are fenced inside
+  randomized untrusted-content markers with explicit treat-as-data
+  instructions. This *reduces* prompt-injection risk; it does not
+  eliminate it — model output is therefore schema-validated and
+  length-capped before it reaches the client, and raw model output is
+  never logged.
+- **Share links (`?cv=…`):** the link contains a versioned, base64url-encoded
+  copy of the resume. **Encoding is not encryption** — anyone with the link
+  can read the resume, and links cannot be revoked. Shared views are served
+  with `X-Robots-Tag: noindex, nofollow`, a restrictive referrer policy,
+  private cache-control, and open in a read-only mode that cannot touch the
+  viewer's own saved resume ("Make a copy" imports explicitly).
+- **CSP:** no inline scripts anywhere (`script-src 'self'`). Inline *styles*
+  remain allowed (`style-src 'unsafe-inline'`) — the remaining documented
+  CSP relaxation, needed for dynamic style attributes.
+- **Storage:** localStorage writes are verified and rolled back on failure;
+  corrupt data is quarantined and recovered from a last-known-good backup;
+  legacy formats migrate automatically.
+
+## Print / PDF
+
+The **Print / Save PDF** button opens the browser's print dialog with a
+print-specific stylesheet (`@page` A4, page-break control, text-native
+output). Choose "Save as PDF" there. There is no server-side PDF renderer —
+the button is named accordingly.
+
+## Supported browsers
+
+Evergreen Chrome, Edge, Firefox, and Safari (last ~2 versions). The mobile
+preview's continuous scaling uses CSS `zoom` (supported in Firefox 126+);
+a static fallback scale applies if JavaScript is disabled.
+
+## Known limitations
+
+- **URL-embedded sharing** exposes resume content to anything that logs
+  URLs. Acceptable for a free local-first tool with the safeguards above;
+  a server-side expiring-token model would require a datastore and is the
+  recommended next step for a paid tier.
+- **Prompt injection** is mitigated, not eliminated (see above).
+- **In-memory quotas** are per-process (see Railway scaling caveat).
+- `tests/e2e` Playwright specs require `npx playwright install` once.
+
+## License
+
+ISC — © Nasser Al-Tamimi

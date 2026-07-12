@@ -30,6 +30,23 @@ const VERSION = "3.0.0"
 const PUBLIC_DIR = path.join(__dirname, "..", "public")
 const SRC_DIR = path.join(__dirname, "..", "src")
 
+function inlineScriptHashes(htmlPath) {
+  try {
+    const html = fs.readFileSync(htmlPath, "utf8")
+    const hashes = []
+    const pattern = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/giu
+    for (const match of html.matchAll(pattern)) {
+      const content = match[1].replace(/\r\n?/gu, "\n")
+      if (!content.trim()) continue
+      const digest = crypto.createHash("sha256").update(content, "utf8").digest("base64")
+      hashes.push(`'sha256-${digest}'`)
+    }
+    return [...new Set(hashes)]
+  } catch {
+    return []
+  }
+}
+
 function safeLogger(logger = console) {
   return {
     info(event) { logger.info?.(event) },
@@ -235,6 +252,7 @@ function createApp(options = {}) {
     SRC_DIR,
     path.join(SRC_DIR, "main.js"),
   ].every(target => fs.existsSync(target))
+  const scriptHashes = inlineScriptHashes(path.join(PUBLIC_DIR, "index.html"))
 
   app.disable("x-powered-by")
   app.set("trust proxy", false)
@@ -244,8 +262,10 @@ function createApp(options = {}) {
       directives: {
         defaultSrc: ["'self'"],
         baseUri: ["'self'"],
-        scriptSrc: ["'self'", ...(config.cspUnsafeInline ? ["'unsafe-inline'"] : [])],
-        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        scriptSrc: ["'self'", ...scriptHashes, ...(config.cspUnsafeInline ? ["'unsafe-inline'"] : [])],
+        scriptSrcAttr: ["'none'"],
+        styleSrc: ["'self'", "https://fonts.googleapis.com"],
+        styleSrcAttr: ["'unsafe-inline'"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
         connectSrc: ["'self'"],
         imgSrc: ["'self'", "data:", "blob:"],
@@ -262,7 +282,8 @@ function createApp(options = {}) {
   app.use(cors((req, callback) => callback(null, corsOptions(config, req))))
   app.use(compression({ threshold: 1024, filter: shouldCompress }))
   app.use((req, res, next) => {
-    if ((req.path === "/" || req.path === "/index.html") && typeof req.query?.cv === "string") {
+    const hasShareParameter = req.query && Object.prototype.hasOwnProperty.call(req.query, "cv")
+    if ((req.path === "/" || req.path === "/index.html") && hasShareParameter) {
       res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
       res.setHeader("Cache-Control", "private, no-store, no-transform")
     }

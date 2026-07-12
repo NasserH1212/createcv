@@ -17,7 +17,9 @@ import {
   createFocusTrap,
   prepareModal,
 } from "./Ui.js"
-import { postJson, cancelRequest } from "./ApiClient.js"
+import { postJson, cancelRequest, isRequestPending } from "./ApiClient.js"
+import { selectAiPayload } from "./Schema.js"
+import { getResumeRevision } from "./StateCoordinator.js"
 
 const TAILOR_KEY = "/api/tailor-resume"
 
@@ -32,6 +34,7 @@ const getEl = {
   loading:    () => $id("tailorLoading"),
   result:     () => $id("tailorResult"),
   analyzeBtn: () => $id("tailorAnalyzeBtn"),
+  analyzeLabel:() => $id("tailorAnalyzeBtnLabel"),
   jobTitle:   () => $id("tailorJobTitle"),
   jobDesc:    () => $id("tailorJobDesc"),
 }
@@ -68,6 +71,7 @@ export function closeTailorModal() {
 function setTailorBusy(busy) {
   const analyzeBtn = getEl.analyzeBtn()
   if (analyzeBtn) analyzeBtn.disabled = busy
+  analyzeBtn?.setAttribute("aria-busy", String(busy))
 }
 
 function applyTailorTranslations() {
@@ -84,8 +88,8 @@ function applyTailorTranslations() {
     if (el && tr[trKey]) el.textContent = tr[trKey]
   })
 
-  const analyzeBtn = getEl.analyzeBtn()
-  if (analyzeBtn) analyzeBtn.textContent = tr.tailorAnalyzeBtn
+  const analyzeLabel = getEl.analyzeLabel()
+  if (analyzeLabel) analyzeLabel.textContent = tr.tailorAnalyzeBtn
 
   const jobTitle = getEl.jobTitle()
   const jobDesc  = getEl.jobDesc()
@@ -113,6 +117,13 @@ export async function tailorResume(resumeData, onApply) {
     return
   }
 
+  const selected = selectAiPayload("tailor", resumeData, { mode: "strict" })
+  if (!selected.ok) {
+    showToast(tr.tailorInvalidResume, "error", 5000)
+    return
+  }
+  const requestRevision = getResumeRevision()
+
   setTailorBusy(true)
 
   // Show loading
@@ -123,11 +134,17 @@ export async function tailorResume(resumeData, onApply) {
   try {
     const { data } = await postJson(TAILOR_KEY, {
       lang: currentLang,
-      resumeData,
+      resumeData: selected.data,
       jobDescription,
       jobTitle,
     }, { key: TAILOR_KEY })
 
+    if (requestRevision !== getResumeRevision()) {
+      input?.classList.remove("hidden")
+      loading?.classList.add("hidden")
+      showToast(tr.tailorStale, "info", 5000)
+      return
+    }
     renderTailorResult(data, onApply)
 
   } catch (err) {
@@ -137,7 +154,7 @@ export async function tailorResume(resumeData, onApply) {
     console.error("[Tailor]", err.code ?? "", err.message)
     showToast(err.status === 429 || err.status === 503 ? err.message : tr.tailorError, "error", 5000)
   } finally {
-    setTailorBusy(false)
+    setTailorBusy(isRequestPending(TAILOR_KEY))
   }
 }
 
@@ -199,7 +216,7 @@ function renderTailorResult(data, onApply) {
 
   result.innerHTML = `
     <div class="tailor-match">
-      <div class="tailor-match-circle" aria-label="Match: ${score}%">${score}%</div>
+      <div class="tailor-match-circle" aria-label="${escapeHtml(tr.tailorMatchLabel)}: ${score}%">${score}%</div>
       <div class="tailor-match-text">
         <strong>${escapeHtml(tr.tailorMatchLabel)}</strong>
         <span>${escapeHtml(tr.tailorMatchComment)}</span>

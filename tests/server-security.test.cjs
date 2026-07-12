@@ -9,7 +9,7 @@ process.env.NODE_ENV = "test"
 const { createApp } = require("../server/server.js")
 const { AiProvider } = require("../server/lib/ai-provider.js")
 const { readConfig } = require("../server/lib/config.js")
-const { MemoryQuotaStore, UnavailableQuotaStore } = require("../server/lib/quota-store.js")
+const { MemoryQuotaStore, RedisQuotaStore, UnavailableQuotaStore } = require("../server/lib/quota-store.js")
 
 const BASE_ENV = Object.freeze({
   NODE_ENV: "test",
@@ -147,6 +147,79 @@ test("provider bodies and malformed model output never enter logs", async () => 
     const serializedLogs = JSON.stringify(logs)
     assert.doesNotMatch(serializedLogs, /Private Person|private@example\.com|raw provider failure|not-json/u)
     assert.match(serializedLogs, /AI_PROVIDER_ERROR/u)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("onboarding, optimization, and tailoring validate live provider output", async () => {
+  const providerUsers = []
+  const fixture = await startIsolated({
+    fetchImpl: async (_url, options) => {
+      const request = JSON.parse(options.body)
+      providerUsers.push(request.messages[0].content)
+      if (/neutral resume starter/u.test(request.system)) {
+        return providerResponse({ summary: "Verified starter summary.", skills: "Research, Prototyping" })
+      }
+      if (/optimization for a job/u.test(request.system)) {
+        return providerResponse({
+          keywords: ["research"], rewrites: [], missingSkills: ["testing"], summary: "Tailored factual summary.",
+        })
+      }
+      return providerResponse({
+        matchScore: 75,
+        missingKeywords: ["testing"],
+        presentKeywords: ["research"],
+        suggestedSummary: "Suggested factual summary.",
+        suggestedSkills: "Research, Prototyping",
+        suggestedExperience: "Led verified research.",
+      })
+    },
+  })
+
+  try {
+    let response = await postJson(fixture.baseUrl, "/api/generate-onboarding", {
+      lang: "en", onboardingData: { name: "Private Person", role: "Designer", profileType: "experienced" },
+    })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).mode, "live")
+
+    response = await postJson(fixture.baseUrl, "/api/optimize-resume", {
+      lang: "en", resumeData: SAMPLE_RESUME, jobDescription: "Seeking a designer with research and testing experience.",
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).keywords, ["research"])
+
+    response = await postJson(fixture.baseUrl, "/api/tailor-resume", {
+      lang: "en", resumeData: SAMPLE_RESUME, jobTitle: "Designer", jobDescription: "Seeking a designer with research and testing experience.",
+    })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).matchScore, 75)
+
+    assert.equal(providerUsers.length, 3)
+    assert.doesNotMatch(providerUsers.join("\n"), /Private Person|private@example\.com|secret\.example/u)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("configured provider failures return structured 502 responses on every AI route", async () => {
+  const fixture = await startIsolated({ fetchImpl: async () => providerResponse("private provider body", 500) })
+  const requests = [
+    ["/api/analyze-resume", { lang: "en", resumeData: SAMPLE_RESUME }],
+    ["/api/generate-description", { lang: "en", descInput: { jobTitle: "Engineer" } }],
+    ["/api/generate-onboarding", { lang: "en", onboardingData: { role: "Engineer", profileType: "experienced" } }],
+    ["/api/optimize-resume", { lang: "en", resumeData: SAMPLE_RESUME, jobDescription: "Seeking a designer with research experience." }],
+    ["/api/tailor-resume", { lang: "en", resumeData: SAMPLE_RESUME, jobDescription: "Seeking a designer with research experience." }],
+  ]
+  try {
+    for (const [route, body] of requests) {
+      const response = await postJson(fixture.baseUrl, route, body)
+      assert.equal(response.status, 502, route)
+      const error = await response.json()
+      assert.equal(error.code, "AI_PROVIDER_ERROR", route)
+      assert.ok(error.requestId)
+    }
   } finally {
     await fixture.close()
   }
@@ -312,6 +385,24 @@ test("memory quota store enforces minute/hour/day windows atomically", async () 
   }
 })
 
+test("stale concurrency cleanup cannot release a newer holder", async () => {
+  let now = 1000
+  const store = new MemoryQuotaStore({ maxEntries: 100, now: () => now })
+  try {
+    const oldHandle = await store.acquire([{ key: "global", limit: 1 }], 10)
+    assert.ok(oldHandle)
+    now += 11
+    const newHandle = await store.acquire([{ key: "global", limit: 1 }], 100)
+    assert.ok(newHandle)
+    await store.release(oldHandle)
+    assert.equal(await store.acquire([{ key: "global", limit: 1 }], 100), null)
+    await store.release(newHandle)
+    assert.ok(await store.acquire([{ key: "global", limit: 1 }], 100))
+  } finally {
+    await store.close()
+  }
+})
+
 test("configuration rejects inconsistent quotas and multi-process memory limits", () => {
   assert.throws(
     () => readConfig({ NODE_ENV: "test", AI_RATE_LIMIT_PER_MINUTE: "10", AI_RATE_LIMIT_PER_HOUR: "5" }),
@@ -321,4 +412,38 @@ test("configuration rejects inconsistent quotas and multi-process memory limits"
     () => readConfig({ NODE_ENV: "production", NODE_APP_INSTANCE: "0", AI_QUOTA_STORE: "memory" }),
     error => error?.code === "INVALID_CONFIGURATION"
   )
+})
+
+test("Redis quota adapter uses atomic scripts and namespaced keys", async () => {
+  const calls = []
+  const client = {
+    isOpen: true,
+    async eval(script, options) {
+      calls.push({ script, options })
+      if (script.includes("PTTL")) return [1, 60000]
+      return 1
+    },
+    async set(key, value, options) {
+      calls.push({ set: { key, value, options } })
+      return "OK"
+    },
+    async ping() { return "PONG" },
+    async quit() { this.isOpen = false },
+  }
+  const store = new RedisQuotaStore(client, "test:quota")
+
+  assert.deepEqual(await store.consume([{ key: "client:minute", limit: 2, windowMs: 60000 }]), {
+    allowed: true,
+    retryAfterMs: 60000,
+  })
+  const concurrency = await store.acquire([{ key: "global", limit: 3 }], 5000)
+  assert.ok(concurrency)
+  await store.release(concurrency)
+  const duplicate = await store.claimDuplicate("same-request", 5000)
+  assert.ok(duplicate)
+  await store.releaseDuplicate(duplicate)
+  assert.equal(await store.health(), true)
+  assert.ok(calls.every(call => !JSON.stringify(call).includes("REDIS_URL")))
+  assert.match(calls[0].options.keys[0], /^test:quota:/u)
+  await store.close()
 })

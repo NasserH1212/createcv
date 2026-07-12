@@ -10,7 +10,7 @@
 import { $id }              from "./Utils.js"
 import { currentLang, t }   from "./I18n.js"
 import { showToast, createFocusTrap, openModal, closeModal, prepareModal } from "./Ui.js"
-import { normalizeResumeState, toCompactPayload } from "./Schema.js"
+import { toCompactShare, fromCompactShare } from "./Schema.js"
 
 const SHARE_VERSION = 1
 const SHARE_PREFIX = `v${SHARE_VERSION}.`
@@ -34,11 +34,11 @@ class ShareDataError extends Error {
  * Throws only when the payload is not resume-shaped at all.
  */
 function normalizePayload(raw) {
-  const { state, issues } = normalizeResumeState(raw)
-  if (issues.some(issue => issue.code === "invalid-root")) {
-    throw new ShareDataError("invalid", "Invalid shared resume")
+  const normalized = fromCompactShare(raw, { mode: "strict" })
+  if (!normalized.ok) {
+    throw new ShareDataError("invalid", normalized.errors[0]?.message || "Invalid shared resume")
   }
-  return state
+  return normalized.data
 }
 
 function utf8ToBase64Url(text) {
@@ -98,7 +98,11 @@ function notifyShareError(error, action) {
  */
 export function generateShareLink(state) {
   try {
-    const payload = toCompactPayload(normalizePayload(state))
+    const normalized = toCompactShare(state, { mode: "strict" })
+    if (!normalized.ok) {
+      throw new ShareDataError("invalid", normalized.errors[0]?.message || "Invalid resume data")
+    }
+    const payload = normalized.data
     const json = JSON.stringify(payload)
     assertPayloadSize(json)
 

@@ -14,7 +14,9 @@ import { escapeHtml, $id }      from "./Utils.js"
 import { currentLang, t }       from "./I18n.js"
 import { showToast }            from "./Ui.js"
 import { openModal, closeModal, createFocusTrap, prepareModal } from "./Ui.js"
-import { postJson, cancelRequest } from "./ApiClient.js"
+import { postJson, cancelRequest, isRequestPending } from "./ApiClient.js"
+import { selectAiPayload } from "./Schema.js"
+import { getResumeRevision } from "./StateCoordinator.js"
 
 const ANALYZE_KEY = "/api/analyze-resume"
 
@@ -80,6 +82,20 @@ export async function analyzeResume(resumeData) {
   const result  = getEl.result()
   const empty   = getEl.empty()
 
+  const selected = selectAiPayload("analysis", resumeData, { mode: "strict" })
+  const aiData = selected.data
+  const meaningful = aiData && Boolean(
+    aiData.role || aiData.summary || aiData.skills || aiData.education?.length ||
+    aiData.experience?.length || aiData.projects?.length ||
+    aiData.certifications?.length || aiData.languages?.length
+  )
+  if (!selected.ok || !meaningful) {
+    showToast(t().toastAnalysisNeedsContent, "warn", 5000)
+    return
+  }
+
+  const requestRevision = getResumeRevision()
+
   setBusy(true)
 
   loading?.classList.remove("hidden")
@@ -89,9 +105,13 @@ export async function analyzeResume(resumeData) {
   try {
     const { data } = await postJson(ANALYZE_KEY, {
       lang: currentLang,
-      resumeData,
+      resumeData: aiData,
     }, { key: ANALYZE_KEY })
 
+    if (requestRevision !== getResumeRevision()) {
+      showToast(t().toastAnalysisStale, "info", 5000)
+      return
+    }
     renderAIResult(data)
 
   } catch (err) {
@@ -102,7 +122,7 @@ export async function analyzeResume(resumeData) {
     console.error("[AI]", err.code ?? "", err.message)
     showToast(err.status === 429 ? err.message : t().toastAnalysisError, "error", 5000)
   } finally {
-    setBusy(false)
+    setBusy(isRequestPending(ANALYZE_KEY))
   }
 }
 

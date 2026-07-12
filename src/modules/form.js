@@ -344,10 +344,9 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   const container = availableContainer("language")
   if (!container) return null
   const tr   = t()
-  const card = document.createElement("div")
+  const card = document.createElement("li")
   card.className  = "item-card language-item"
   card.dataset.type = "language"
-  card.setAttribute("role", "listitem")
 
   const header   = document.createElement("div")
   header.className = "item-top"
