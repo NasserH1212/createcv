@@ -14,6 +14,7 @@ const path       = require("path")
 
 const app  = express()
 const PORT = process.env.PORT || 3001
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6"
 
 // Trust the first proxy (Render, Vercel, etc.) for correct IP and protocol
 app.set("trust proxy", 1)
@@ -356,7 +357,7 @@ app.post("/api/analyze-resume", aiLimiter, async (req, res) => {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
+        model: ANTHROPIC_MODEL,
         max_tokens: 1500,
         messages: [{ role: "user", content: prompt }],
       }),
@@ -503,7 +504,7 @@ app.post("/api/generate-description", aiLimiter, async (req, res) => {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
+        model: ANTHROPIC_MODEL,
         max_tokens: 500,
         messages: [{ role: "user", content: prompt }],
       }),
@@ -645,7 +646,7 @@ app.post("/api/generate-onboarding", aiLimiter, async (req, res) => {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
+        model: ANTHROPIC_MODEL,
         max_tokens: 600,
         messages: [{ role: "user", content: prompt }],
       }),
@@ -829,7 +830,7 @@ app.post("/api/optimize-resume", aiLimiter, async (req, res) => {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
+        model: ANTHROPIC_MODEL,
         max_tokens: 1500,
         messages: [{ role: "user", content: prompt }],
       }),
@@ -1001,7 +1002,7 @@ app.post("/api/tailor-resume", aiLimiter, async (req, res) => {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
+        model: ANTHROPIC_MODEL,
         max_tokens: 1000,
         messages: [{ role: "user", content: prompt }],
       }),
