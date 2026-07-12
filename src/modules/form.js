@@ -16,7 +16,7 @@
 import { uid, $all } from "./Utils.js"
 import { t, currentLang }        from "./I18n.js"
 import { createAiWriteButton }   from "./AiWriter.js"
-import { ITEM_FIELDS }           from "./Schema.js"
+import { ITEM_FIELDS, MAX_SECTION_ITEMS } from "./Schema.js"
 
 // Canonical length caps — same values the server and share links enforce.
 const EDU  = ITEM_FIELDS.education
@@ -53,9 +53,53 @@ const ADD_BUTTON_BY_TYPE = {
   language: "addLanguageBtn",
 }
 
+const SECTION_BY_TYPE = {
+  education: "education",
+  experience: "experience",
+  project: "projects",
+  certification: "certifications",
+  language: "languages",
+}
+
+function updateAddButtonState(type) {
+  const section = SECTION_BY_TYPE[type]
+  const container = containers[section]?.()
+  const button = document.getElementById(ADD_BUTTON_BY_TYPE[type])
+  if (!container || !button) return
+
+  const atLimit = container.children.length >= MAX_SECTION_ITEMS
+  button.disabled = atLimit
+  button.setAttribute("aria-disabled", String(atLimit))
+  if (atLimit) {
+    button.title = currentLang === "ar"
+      ? `الحد الأقصى ${MAX_SECTION_ITEMS} عناصر`
+      : `Maximum ${MAX_SECTION_ITEMS} items`
+  } else {
+    button.removeAttribute("title")
+  }
+}
+
+function availableContainer(type) {
+  const section = SECTION_BY_TYPE[type]
+  const container = containers[section]?.()
+  if (!container) return null
+  if (container.children.length >= MAX_SECTION_ITEMS) {
+    updateAddButtonState(type)
+    return null
+  }
+  return container
+}
+
+function appendCard(card, type, container) {
+  container.appendChild(card)
+  updateAddButtonState(type)
+  return card
+}
+
 function removeCard(card, type, onUpdate) {
   const nearbyCard = card.nextElementSibling || card.previousElementSibling
   card.remove()
+  updateAddButtonState(type)
   onUpdate?.()
   const focusTarget = nearbyCard?.querySelector("input, textarea, select, button")
     || document.getElementById(ADD_BUTTON_BY_TYPE[type])
@@ -109,6 +153,7 @@ function makeField(labelText, inputAttrs, fieldName, tag = "input") {
 
   const label    = document.createElement("label")
   label.htmlFor  = inputId
+  label.id       = `${inputId}-label`
   label.setAttribute("data-label", fieldName + "Label")
   label.textContent = labelText
 
@@ -173,6 +218,8 @@ function makeCurrentCheckbox(labelText, endInput, checked = false) {
 // ─── Education ───────────────────────────────────────────────────────────────
 
 export function createEducation(data = {}, onUpdate) {
+  const container = availableContainer("education")
+  if (!container) return null
   const tr   = t()
   const card = makeCard("education", tr.educationCardTitle)
 
@@ -193,16 +240,17 @@ export function createEducation(data = {}, onUpdate) {
   card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "education", onUpdate))
 
   // Change handlers
-  card.querySelectorAll("input").forEach(i => i.addEventListener("input", () => onUpdate?.()))
+  card.querySelectorAll("input:not([type='checkbox'])").forEach(i => i.addEventListener("input", () => onUpdate?.()))
   card.querySelectorAll("input[type='checkbox']").forEach(i => i.addEventListener("change", () => onUpdate?.()))
 
-  containers.education()?.appendChild(card)
-  return card
+  return appendCard(card, "education", container)
 }
 
 // ─── Experience ───────────────────────────────────────────────────────────────
 
 export function createExperience(data = {}, onUpdate) {
+  const container = availableContainer("experience")
+  if (!container) return null
   const tr   = t()
   const card = makeCard("experience", tr.experienceCardTitle)
 
@@ -223,7 +271,7 @@ export function createExperience(data = {}, onUpdate) {
   const currentChk = makeCurrentCheckbox(tr.currentJobLabel, endIn, isCurrent)
 
   // AI Write button for description
-  const aiWriteEl = createAiWriteButton(descIn, onUpdate)
+  const aiWriteEl = createAiWriteButton(descIn)
 
   const topGrid = makeGrid()
   topGrid.append(titleW, companyW, startW, endW)
@@ -231,16 +279,17 @@ export function createExperience(data = {}, onUpdate) {
 
   card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "experience", onUpdate))
 
-  card.querySelectorAll("input, textarea").forEach(i => i.addEventListener("input", () => onUpdate?.()))
+  card.querySelectorAll("input:not([type='checkbox']), textarea").forEach(i => i.addEventListener("input", () => onUpdate?.()))
   card.querySelectorAll("input[type='checkbox']").forEach(i => i.addEventListener("change", () => onUpdate?.()))
 
-  containers.experience()?.appendChild(card)
-  return card
+  return appendCard(card, "experience", container)
 }
 
 // ─── Projects ─────────────────────────────────────────────────────────────────
 
 export function createProject(data = {}, onUpdate) {
+  const container = availableContainer("project")
+  if (!container) return null
   const tr   = t()
   const card = makeCard("project", tr.projectCardTitle)
 
@@ -264,13 +313,14 @@ export function createProject(data = {}, onUpdate) {
   card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "project", onUpdate))
 
   card.querySelectorAll("input, textarea").forEach(i => i.addEventListener("input", () => onUpdate?.()))
-  containers.projects()?.appendChild(card)
-  return card
+  return appendCard(card, "project", container)
 }
 
 // ─── Certifications ───────────────────────────────────────────────────────────
 
 export function createCertification(data = {}, onUpdate) {
+  const container = availableContainer("certification")
+  if (!container) return null
   const tr   = t()
   const card = makeCard("certification", tr.certCardTitle)
 
@@ -285,13 +335,14 @@ export function createCertification(data = {}, onUpdate) {
   card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "certification", onUpdate))
 
   card.querySelectorAll("input").forEach(i => i.addEventListener("input", () => onUpdate?.()))
-  containers.certifications()?.appendChild(card)
-  return card
+  return appendCard(card, "certification", container)
 }
 
 // ─── Languages ────────────────────────────────────────────────────────────────
 
 export function createLanguageItem(selectedLanguage = "English", selectedLevel = "Intermediate", onUpdate) {
+  const container = availableContainer("language")
+  if (!container) return null
   const tr   = t()
   const card = document.createElement("div")
   card.className  = "item-card language-item"
@@ -319,13 +370,23 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   langSel.id = langId
   langSel.dataset.field = "language"
   langSel.className = "language-name"
+  const safeLanguage = typeof selectedLanguage === "string" && selectedLanguage.length <= ITEM_FIELDS.languages.language.max
+    ? selectedLanguage
+    : "English"
   LANGUAGE_OPTIONS.forEach(lang => {
     const opt = document.createElement("option")
     opt.value = lang // canonical English value — schema/share compatible
     opt.textContent = tr.languageNames?.[lang] ?? lang
-    if (lang === selectedLanguage) opt.selected = true
+    if (lang === safeLanguage) opt.selected = true
     langSel.appendChild(opt)
   })
+  if (!LANGUAGE_OPTIONS.includes(safeLanguage)) {
+    const legacyOption = document.createElement("option")
+    legacyOption.value = safeLanguage
+    legacyOption.textContent = safeLanguage
+    legacyOption.selected = true
+    langSel.appendChild(legacyOption)
+  }
 
   // Level select
   const levelId  = `level-${uid()}`
@@ -337,13 +398,23 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   levelSel.id = levelId
   levelSel.dataset.field = "level"
   levelSel.className = "language-level"
+  const safeLevel = typeof selectedLevel === "string" && selectedLevel.length <= ITEM_FIELDS.languages.level.max
+    ? selectedLevel
+    : "Intermediate"
   LEVEL_OPTIONS.forEach(level => {
     const opt = document.createElement("option")
     opt.value = level // canonical English value — schema/share compatible
     opt.textContent = tr.levelNames?.[level] ?? level
-    if (level === selectedLevel) opt.selected = true
+    if (level === safeLevel) opt.selected = true
     levelSel.appendChild(opt)
   })
+  if (!LEVEL_OPTIONS.includes(safeLevel)) {
+    const legacyOption = document.createElement("option")
+    legacyOption.value = safeLevel
+    legacyOption.textContent = safeLevel
+    legacyOption.selected = true
+    levelSel.appendChild(legacyOption)
+  }
 
   const grid = makeGrid()
 
@@ -362,8 +433,7 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   langSel.addEventListener("change",  () => onUpdate?.())
   levelSel.addEventListener("change", () => onUpdate?.())
 
-  containers.languages()?.appendChild(card)
-  return card
+  return appendCard(card, "language", container)
 }
 
 // ─── Data Collectors ──────────────────────────────────────────────────────────
@@ -476,6 +546,7 @@ export function loadSampleCards(onUpdate) {
     const el = getEl()
     if (el) el.innerHTML = ""
   })
+  Object.keys(ADD_BUTTON_BY_TYPE).forEach(updateAddButtonState)
 
   createEducation({
     degree: "B.Sc. Computer Science", university: "King Abdulaziz University",

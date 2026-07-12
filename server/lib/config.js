@@ -23,6 +23,15 @@ function parseEnum(env, name, fallback, allowed) {
   return value
 }
 
+function parseBoolean(env, name, fallback) {
+  const raw = env[name]
+  if (raw === undefined || raw === "") return fallback
+  const value = String(raw).trim().toLowerCase()
+  if (value === "true") return true
+  if (value === "false") return false
+  throw new AppError(500, "INVALID_CONFIGURATION", `Invalid ${name}.`, { expose: false })
+}
+
 function normalizeOrigin(value) {
   const url = new URL(value)
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
@@ -66,21 +75,42 @@ function readConfig(env = process.env) {
     throw new AppError(500, "INVALID_CONFIGURATION", "AI_REQUEST_TIMEOUT_MS must be at least AI_TIMEOUT_MS.", { expose: false })
   }
 
+  const aiMinuteLimit = parseInteger(env, "AI_RATE_LIMIT_PER_MINUTE", 5, { min: 1, max: 1000 })
+  const aiHourLimit = parseInteger(env, "AI_RATE_LIMIT_PER_HOUR", 25, { min: 1, max: 10000 })
+  const aiDayLimit = parseInteger(env, "AI_RATE_LIMIT_PER_DAY", 75, { min: 1, max: 100000 })
+  const aiClientConcurrency = parseInteger(env, "AI_MAX_CONCURRENT_PER_CLIENT", 1, { min: 1, max: 20 })
+  const aiGlobalConcurrency = parseInteger(env, "AI_MAX_CONCURRENT_GLOBAL", 8, { min: 1, max: 1000 })
+  if (aiMinuteLimit > aiHourLimit || aiHourLimit > aiDayLimit || aiClientConcurrency > aiGlobalConcurrency) {
+    throw new AppError(500, "INVALID_CONFIGURATION", "AI quota limits are inconsistent.", { expose: false })
+  }
+  if (quotaMode === "memory" && nodeEnv === "production" && (env.NODE_APP_INSTANCE !== undefined || Number(env.WEB_CONCURRENCY || 1) > 1)) {
+    throw new AppError(500, "INVALID_CONFIGURATION", "A shared quota store is required for multi-process production.", { expose: false })
+  }
+
+  const host = String(env.HOST || (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1")).trim()
+  if (!host || /[\r\n]/u.test(host)) {
+    throw new AppError(500, "INVALID_CONFIGURATION", "Invalid HOST.", { expose: false })
+  }
+  const anthropicModel = String(env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514").trim()
+  if (!/^[A-Za-z0-9._:-]{1,120}$/u.test(anthropicModel)) {
+    throw new AppError(500, "INVALID_CONFIGURATION", "Invalid ANTHROPIC_MODEL.", { expose: false })
+  }
+
   return Object.freeze({
     nodeEnv,
     isDev,
     isProduction: nodeEnv === "production",
     port: parseInteger(env, "PORT", 3001, { min: 1, max: 65535 }),
-    host: String(env.HOST || (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1")).trim(),
+    host,
     proxyMode,
     allowedOrigins: parseOrigins(env, isDev),
     bodyLimitBytes: parseInteger(env, "API_BODY_LIMIT_BYTES", 256 * 1024, { min: 64 * 1024, max: 1024 * 1024 }),
     apiRatePerMinute: parseInteger(env, "API_RATE_LIMIT_PER_MINUTE", 120, { min: 10, max: 10000 }),
-    aiMinuteLimit: parseInteger(env, "AI_RATE_LIMIT_PER_MINUTE", 5, { min: 1, max: 1000 }),
-    aiHourLimit: parseInteger(env, "AI_RATE_LIMIT_PER_HOUR", 25, { min: 1, max: 10000 }),
-    aiDayLimit: parseInteger(env, "AI_RATE_LIMIT_PER_DAY", 75, { min: 1, max: 100000 }),
-    aiClientConcurrency: parseInteger(env, "AI_MAX_CONCURRENT_PER_CLIENT", 1, { min: 1, max: 20 }),
-    aiGlobalConcurrency: parseInteger(env, "AI_MAX_CONCURRENT_GLOBAL", 8, { min: 1, max: 1000 }),
+    aiMinuteLimit,
+    aiHourLimit,
+    aiDayLimit,
+    aiClientConcurrency,
+    aiGlobalConcurrency,
     aiRequestTimeoutMs: requestTimeoutMs,
     aiProviderTimeoutMs: providerTimeoutMs,
     shutdownGraceMs: parseInteger(env, "SHUTDOWN_GRACE_MS", 10000, { min: 1000, max: 60000 }),
@@ -89,8 +119,8 @@ function readConfig(env = process.env) {
     redisUrl: env.REDIS_URL || "",
     quotaNamespace: String(env.AI_QUOTA_NAMESPACE || "createcv:quota").replace(/[^a-zA-Z0-9:_-]/gu, "").slice(0, 64) || "createcv:quota",
     anthropicApiKey: env.ANTHROPIC_API_KEY || "",
-    anthropicModel: String(env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514").trim(),
-    cspUnsafeInline: String(env.CSP_ALLOW_UNSAFE_INLINE || "true").toLowerCase() !== "false",
+    anthropicModel,
+    cspUnsafeInline: parseBoolean(env, "CSP_ALLOW_UNSAFE_INLINE", true),
   })
 }
 

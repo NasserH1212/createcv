@@ -291,6 +291,23 @@ export function renderContact(entries) {
 
 // ─── Full preview update ──────────────────────────────────────────────────────
 
+// Cheap per-section memo: skip DOM reconstruction for sections whose data
+// did not change since the previous render (typing in one field no longer
+// rebuilds every section).
+const sectionCache = new Map()
+
+function changed(key, value) {
+  const serialized = JSON.stringify(value) ?? ""
+  if (sectionCache.get(key) === serialized) return false
+  sectionCache.set(key, serialized)
+  return true
+}
+
+/** Clears the memo so the next render rebuilds everything (language switch). */
+export function invalidatePreviewCache() {
+  sectionCache.clear()
+}
+
 /**
  * Renders the complete live preview from collected form data.
  * @param {object} formState — the current form data snapshot
@@ -310,13 +327,15 @@ export function renderFullPreview(formState) {
   if (roleEl) roleEl.textContent = role || (isAr ? "المسمى الوظيفي" : "Target Role")
 
   // Contact bar — typed entries so each value gets the right link kind
-  renderContact([
-    { type: "email", value: email },
-    { type: "phone", value: phone },
-    { type: "text",  value: location },
-    { type: "url",   value: linkedin },
-    { type: "url",   value: github },
-  ])
+  if (changed("contact", [email, phone, location, linkedin, github, isAr])) {
+    renderContact([
+      { type: "email", value: email },
+      { type: "phone", value: phone },
+      { type: "text",  value: location },
+      { type: "url",   value: linkedin },
+      { type: "url",   value: github },
+    ])
+  }
 
   // Summary
   const summaryEl      = pv.summary()
@@ -325,15 +344,11 @@ export function renderFullPreview(formState) {
   if (normalizedSummary) showSection("summarySection")
   else hideSection("summarySection")
 
-  // Dynamic sections
-  renderEducationPreview(education)
-  renderExperiencePreview(experience)
-  renderProjectsPreview(projects)
-  renderCertificationsPreview(certifications)
-
-  // Skills tags
-  renderTagsPreview("cvSkills", "skillsSection", splitComma(skills))
-
-  // Languages
-  renderLanguagesPreview(languages)
+  // Dynamic sections — rebuilt only when their data changed
+  if (changed("education", [education, isAr]))       renderEducationPreview(education)
+  if (changed("experience", [experience, isAr]))     renderExperiencePreview(experience)
+  if (changed("projects", projects))                 renderProjectsPreview(projects)
+  if (changed("certifications", certifications))     renderCertificationsPreview(certifications)
+  if (changed("skills", skills))                     renderTagsPreview("cvSkills", "skillsSection", splitComma(skills))
+  if (changed("languages", [languages, isAr]))       renderLanguagesPreview(languages)
 }

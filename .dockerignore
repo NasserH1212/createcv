@@ -1,0 +1,17 @@
+.git
+.gitignore
+.codex
+.agents
+.env
+.env.*
+!.env.example
+node_modules
+server/node_modules
+npm-debug.log*
+coverage
+.eslintcache
+tests
+docs
+*.local
+*.log
+

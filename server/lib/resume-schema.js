@@ -60,8 +60,14 @@ function createResumeSchemaService() {
     async selectAiPayload(resume, task) {
       const module = await getModule()
       if (typeof module.selectAiPayload === "function") {
-        const selected = module.selectAiPayload(resume, task)
-        if (selected && typeof selected === "object" && !Array.isArray(selected)) return selected
+        const selected = module.selectAiPayload(task, resume)
+        if (selected?.ok && selected.data && typeof selected.data === "object" && !Array.isArray(selected.data)) {
+          return selected.data
+        }
+        if (selected && typeof selected === "object" && !Array.isArray(selected) && !("ok" in selected)) return selected
+        if (Array.isArray(selected?.errors) && selected.errors.length) {
+          throw new AppError(422, "INVALID_RESUME", "Resume data is invalid.", { details: safeDetails(selected.errors) })
+        }
       }
       return fallbackAiPayload(resume)
     },

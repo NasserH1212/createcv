@@ -2,14 +2,18 @@
   "name": "CreateCV",
   "short_name": "CreateCV",
   "description": "Professional ATS Resume Builder in Arabic and English",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f4f6fb",
-  "theme_color": "#4f46e5",
+  "background_color": "#FBF7F1",
+  "theme_color": "#C2410C",
   "orientation": "portrait-primary",
+  "lang": "en",
+  "categories": ["business", "productivity"],
   "icons": [
     {
-      "src": "favicon.svg",
+      "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

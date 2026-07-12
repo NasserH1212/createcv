@@ -6,7 +6,7 @@
   <title>CreateCV | Professional ATS Resume Builder</title>
 
   <!-- Primary meta -->
-  <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, live preview, autosave, AI analysis, and real PDF export." />
+  <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, live preview, autosave, AI analysis, and a print-ready PDF workflow." />
   <meta name="theme-color" content="#FBF7F1" />
   <meta id="robotsMeta" name="robots" content="index, follow, max-image-preview:large" />
   <!-- Share links carry resume data in the URL; never leak it via Referer. -->
@@ -15,7 +15,7 @@
 
   <!-- Open Graph -->
   <meta property="og:title"       content="CreateCV | Professional ATS Resume Builder" />
-  <meta property="og:description" content="Build a professional ATS-friendly resume in minutes. Bilingual Arabic + English, AI-powered, with live preview and real PDF export." />
+  <meta property="og:description" content="Build a professional ATS-friendly resume in minutes. Bilingual Arabic + English, AI-powered, with live preview and a print-ready PDF workflow." />
   <meta property="og:type"        content="website" />
   <meta property="og:url"         content="https://createcvpro.com/" />
   <meta property="og:image"       content="https://createcvpro.com/assets/og-image.svg" />
@@ -27,7 +27,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card"        content="summary_large_image" />
   <meta name="twitter:title"       content="CreateCV | Professional ATS Resume Builder" />
-  <meta name="twitter:description" content="Build ATS-friendly bilingual resumes in minutes. AI analysis, live preview, PDF export." />
+  <meta name="twitter:description" content="Build ATS-friendly bilingual resumes in minutes. AI analysis, live preview, and print-ready PDF output." />
   <meta name="twitter:image"       content="https://createcvpro.com/assets/og-image.svg" />
 
   <!-- Icons / PWA -->
@@ -63,7 +63,7 @@
       "Live Resume Preview",
       "AI Resume Analysis",
       "ATS Score Checker",
-      "PDF Export",
+      "Print-ready PDF output",
       "Arabic and English Support",
       "Multiple Resume Templates",
       "Auto-save",
@@ -159,7 +159,7 @@
   </svg>
 
   <!-- Skip to main content -->
-  <a href="#mainApp" class="skip-link">Skip to main content</a>
+  <a href="#mainApp" class="skip-link"><span id="skipLinkLabel">Skip to main content</span></a>
 
   <!-- Toast container -->
   <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="false"></div>
@@ -171,8 +171,8 @@
       <span id="sharedViewDescription">Your saved resume is safe and won't be replaced.</span>
     </div>
     <div class="shared-view-actions">
-      <button type="button" id="exitSharedBtn" class="btn btn-soft">Back to my resume</button>
-      <button type="button" id="makeCopyBtn"   class="btn btn-primary">Make an editable copy</button>
+      <button type="button" id="exitSharedBtn" class="btn btn-soft"><span id="exitSharedBtnLabel">Back to my resume</span></button>
+      <button type="button" id="makeCopyBtn" class="btn btn-primary"><span id="makeCopyBtnLabel">Make an editable copy</span></button>
     </div>
   </aside>
 
@@ -365,7 +365,7 @@
 
         <button type="button" id="pdfBtn" class="btn btn-cta" aria-label="Export resume as PDF">
           <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
-          <span id="exportActionLabel" class="action-label">Export PDF</span>
+          <span id="exportActionLabel" class="action-label">Print / Save PDF</span>
         </button>
       </div>
     </div>
@@ -460,13 +460,13 @@
             <p id="requiredFieldsNote" class="required-fields-note"><span aria-hidden="true">*</span> Required fields</p>
             <div class="form-grid two">
               <div class="field">
-                <label id="labelFullName" for="fullName">Full Name <span class="required-indicator" aria-hidden="true">*</span></label>
+                <label id="labelFullName" for="fullName"><span id="labelFullNameText">Full Name</span> <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="fullName" type="text" placeholder="Enter your full name"
                        autocomplete="name" required aria-required="true" aria-describedby="requiredFieldsNote fullNameError" maxlength="100" />
                 <small id="fullNameError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
-                <label id="labelTargetRole" for="targetRole">Target Role <span class="required-indicator" aria-hidden="true">*</span></label>
+                <label id="labelTargetRole" for="targetRole"><span id="labelTargetRoleText">Target Role</span> <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="requiredFieldsNote targetRoleError" maxlength="100" />
                 <small id="targetRoleError" class="field-error" aria-live="polite"></small>
               </div>
@@ -627,11 +627,15 @@
           </div>
           <div class="preview-actions">
             <div class="preview-zoom-controls" role="group" aria-label="Preview zoom">
-              <button type="button" id="previewZoomOut" class="preview-zoom-btn" aria-label="Zoom preview out">−</button>
-              <button type="button" id="previewZoomReset" class="preview-zoom-reset" aria-label="Fit preview to available space">
-                <span id="previewZoomLabel">Fit</span>
+              <button type="button" id="previewZoomOut" class="preview-zoom-btn" aria-controls="resumePreview" aria-labelledby="previewZoomOutLabel">
+                <span aria-hidden="true">−</span><span id="previewZoomOutLabel" class="sr-only">Zoom out</span>
               </button>
-              <button type="button" id="previewZoomIn" class="preview-zoom-btn" aria-label="Zoom preview in">+</button>
+              <button type="button" id="previewZoomReset" class="preview-zoom-reset" aria-controls="resumePreview" aria-labelledby="previewZoomLabel">
+                <span id="previewZoomLabel" aria-live="polite">Fit</span>
+              </button>
+              <button type="button" id="previewZoomIn" class="preview-zoom-btn" aria-controls="resumePreview" aria-labelledby="previewZoomInLabel">
+                <span aria-hidden="true">+</span><span id="previewZoomInLabel" class="sr-only">Zoom in</span>
+              </button>
             </div>
             <span class="preview-live-badge"><span aria-hidden="true"></span> <span id="liveBadgeLabel">Live</span></span>
             <button type="button" id="mobilePreviewClose" class="btn preview-close-btn" aria-label="Close preview">

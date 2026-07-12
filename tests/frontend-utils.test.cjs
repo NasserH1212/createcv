@@ -4,6 +4,7 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")
+const { pathToFileURL } = require("node:url")
 
 const ROOT = path.resolve(__dirname, "..")
 
@@ -15,7 +16,7 @@ function moduleUrl(source) {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 }
 
-const schemaUrl = moduleUrl(readSource("src/modules/Schema.js"))
+const schemaUrl = pathToFileURL(path.join(ROOT, "src/modules/ResumeSchema.mjs")).href
 const utilsUrl = moduleUrl(
   readSource("src/modules/Utils.js").replace("./Schema.js", schemaUrl)
 )
@@ -165,12 +166,14 @@ test("storage reports outcomes and autosave flushes/cancels safely", async () =>
   assert.equal(migrated.state.name, "Legacy")
   assert.equal(migrated.state.template, "executive")
 
-  // Corrupt JSON returns null instead of throwing.
+  // Corrupt primary JSON is quarantined and recovered from last-known-good.
   values.set("createcv_data_v3", "{not json")
   const originalWarn2 = console.warn
   console.warn = () => {}
   try {
-    assert.equal(storage.loadData(), null)
+    const recovered = storage.loadData()
+    assert.equal(recovered.recovered, true)
+    assert.equal(recovered.state.name, "First")
   } finally {
     console.warn = originalWarn2
   }
@@ -252,6 +255,32 @@ test("canonical schema normalizes, clamps, and migrates consistently", async () 
   // escapeHtml is attribute-safe (quotes escaped).
   const { escapeHtml } = await import(utilsUrl)
   assert.equal(escapeHtml(`a"b'c<d>&`), "a&quot;b&#39;c&lt;d&gt;&amp;")
+})
+
+test("canonical strict mode rejects without truncating while recover mode warns", async () => {
+  const Schema = await import(schemaUrl)
+  const tooLong = "x".repeat(Schema.LIMITS.name + 5)
+  const oversized = Array.from({ length: Schema.MAX_SECTION_ITEMS + 1 }, (_, index) => ({ degree: `Degree ${index}` }))
+
+  const strict = Schema.normalizeResume({ name: tooLong, education: oversized }, { mode: "strict" })
+  assert.equal(strict.ok, false)
+  assert.equal(strict.data.name, tooLong)
+  assert.equal(strict.data.education.length, oversized.length)
+  assert.ok(strict.errors.some(error => error.code === "too-long" && error.path === "name"))
+  assert.ok(strict.errors.some(error => error.code === "too-many-items" && error.path === "education"))
+
+  const recovered = Schema.normalizeResume({ name: tooLong, education: oversized }, { mode: "recover" })
+  assert.equal(recovered.ok, true)
+  assert.equal(recovered.data.name.length, Schema.LIMITS.name)
+  assert.equal(recovered.data.education.length, Schema.MAX_SECTION_ITEMS)
+  assert.ok(recovered.warnings.some(warning => warning.code === "truncated"))
+  assert.ok(recovered.warnings.some(warning => warning.code === "list-truncated"))
+})
+
+test("AI Writer assigns restored titles as a DOM property, never HTML markup", () => {
+  const source = readSource("src/modules/AiWriter.js")
+  assert.doesNotMatch(source, /value="\$\{escapeHtml\(titleInput/u)
+  assert.match(source, /initialJobTitle\.value\s*=\s*titleInput\?\.value/u)
 })
 
 test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {

@@ -12,6 +12,7 @@ import { escapeHtml, uid } from "./Utils.js"
 import { currentLang, t } from "./I18n.js"
 import { showToast } from "./Ui.js"
 import { postJson } from "./ApiClient.js"
+import { AI_INPUT_LIMITS } from "./Schema.js"
 
 const WRITE_KEY = "/api/generate-description"
 
@@ -19,20 +20,28 @@ const WRITE_KEY = "/api/generate-description"
 
 const MAX_DAILY = 3
 const STORAGE_KEY = "cv_ai_writes"
+let volatileUsage = { date: "", count: 0 }
+
+function todayKey() {
+  return new Date().toISOString().slice(0, 10)
+}
 
 function getUsageToday() {
+  const today = todayKey()
+  const volatileCount = volatileUsage.date === today ? volatileUsage.count : 0
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return 0
+    if (!raw) return volatileCount
     const { date, count } = JSON.parse(raw)
-    if (date !== new Date().toISOString().slice(0, 10)) return 0
-    return count || 0
-  } catch { return 0 }
+    if (date !== today) return volatileCount
+    return Math.max(volatileCount, Number(count) || 0)
+  } catch { return volatileCount }
 }
 
 function incrementUsage() {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayKey()
   const count = getUsageToday() + 1
+  volatileUsage = { date: today, count }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ date: today, count }))
   } catch {
@@ -50,11 +59,12 @@ function getRemainingUses() {
 
 /**
  * Creates the AI write button and inline form for an Experience card.
+ * Preview/autosave updates flow through the textarea's bubbling `input`
+ * event, so no update callback is needed here.
  * @param {HTMLTextAreaElement} descTextarea — the description textarea element
- * @param {Function} onUpdate — callback to trigger preview/autosave update
  * @returns {HTMLElement} — container element to append after the textarea field
  */
-export function createAiWriteButton(descTextarea, onUpdate) {
+export function createAiWriteButton(descTextarea) {
   const container = document.createElement("div")
   container.className = "ai-write-container"
 
@@ -99,18 +109,17 @@ export function createAiWriteButton(descTextarea, onUpdate) {
     <div class="ai-write-fields">
       <div class="field">
         <label for="${jobTitleId}">${escapeHtml(tr.aiWriteJobTitle)}</label>
-        <input id="${jobTitleId}" type="text" class="ai-write-input" data-ai="jobTitle" maxlength="120"
-               value="${escapeHtml(titleInput?.value || "")}"
+        <input id="${jobTitleId}" type="text" class="ai-write-input" data-ai="jobTitle" maxlength="${AI_INPUT_LIMITS.jobTitle}"
                placeholder="${currentLang === "ar" ? "مثال: مهندس برمجيات" : "e.g. Software Engineer"}" />
       </div>
       <div class="field">
         <label for="${achievementId}">${escapeHtml(tr.aiWriteAchievement)}</label>
-        <input id="${achievementId}" type="text" class="ai-write-input" data-ai="achievement" maxlength="300"
+        <input id="${achievementId}" type="text" class="ai-write-input" data-ai="achievement" maxlength="${AI_INPUT_LIMITS.achievement}"
                placeholder="${currentLang === "ar" ? "مثال: بنيت نظام إدارة محتوى" : "e.g. Built a CMS from scratch"}" />
       </div>
       <div class="field">
         <label for="${yearsId}">${escapeHtml(tr.aiWriteYears)}</label>
-        <input id="${yearsId}" type="text" class="ai-write-input" data-ai="years" maxlength="10"
+        <input id="${yearsId}" type="text" class="ai-write-input" data-ai="years" maxlength="${AI_INPUT_LIMITS.years}"
                placeholder="${currentLang === "ar" ? "مثال: 3" : "e.g. 3"}" />
       </div>
     </div>
@@ -127,6 +136,11 @@ export function createAiWriteButton(descTextarea, onUpdate) {
          aria-label="${escapeHtml(tr.aiWriteBtn)}" aria-hidden="true" tabindex="-1"></div>
   `
   container.appendChild(form)
+
+  // User-controlled titles must be assigned as a DOM property, never parsed
+  // inside an HTML attribute. This also protects legacy/shared resume titles.
+  const initialJobTitle = form.querySelector('[data-ai="jobTitle"]')
+  if (initialJobTitle) initialJobTitle.value = titleInput?.value || ""
 
   // ─── Event Handlers ──────────────────────────────────────
 
@@ -159,7 +173,7 @@ export function createAiWriteButton(descTextarea, onUpdate) {
 
   // Generate
   form.querySelector(".ai-write-generate")?.addEventListener("click", () => {
-    handleGenerate(form, descTextarea, counter, btn, onUpdate)
+    handleGenerate(form, descTextarea, counter, btn)
   })
 
   return container
@@ -167,7 +181,7 @@ export function createAiWriteButton(descTextarea, onUpdate) {
 
 // ─── Generate Handler ────────────────────────────────────────────────────────
 
-async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
+async function handleGenerate(form, descTextarea, counter, mainBtn) {
   const tr = t()
   const jobTitle    = form.querySelector('[data-ai="jobTitle"]')?.value?.trim()
   const achievement = form.querySelector('[data-ai="achievement"]')?.value?.trim()
@@ -236,7 +250,7 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
     loading?.classList.add("hidden")
     loading?.setAttribute("aria-hidden", "true")
     form.setAttribute("aria-busy", "false")
-    renderResult(result, bullets, form, descTextarea, mainBtn, counter, onUpdate)
+    renderResult(result, bullets, form, descTextarea, mainBtn)
 
   } catch (err) {
     if (err.code === "REQUEST_CANCELLED" || err.code === "REQUEST_IN_PROGRESS") {
@@ -255,7 +269,7 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
 
 // ─── Result Renderer ─────────────────────────────────────────────────────────
 
-function renderResult(resultEl, bullets, form, descTextarea, mainBtn, counter, onUpdate) {
+function renderResult(resultEl, bullets, form, descTextarea, mainBtn) {
   const tr = t()
 
   const bulletsHtml = bullets
@@ -278,7 +292,6 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn, counter, o
     const text = bullets.map(b => `• ${b}`).join("\n")
     descTextarea.value = text
     descTextarea.dispatchEvent(new Event("input", { bubbles: true }))
-    onUpdate?.()
 
     // Close form
     form.classList.add("hidden")

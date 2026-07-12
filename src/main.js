@@ -15,8 +15,13 @@ import { $id, $all, debounce, splitComma } from "./modules/Utils.js"
 import { normalizeResumeState, hasResumeContent } from "./modules/Schema.js"
 import { t, currentLang, setLang }       from "./modules/I18n.js"
 import { showToast, showConfirm, updateATSBar, openModal, closeModal, createFocusTrap } from "./modules/Ui.js"
-import { saveData, loadData, clearData, createAutosave, backupData } from "./modules/Storage.js"
-import { postJson } from "./modules/ApiClient.js"
+import { saveData, loadDataResult, clearData, createAutosave, backupData } from "./modules/Storage.js"
+import { postJson, cancelRequest } from "./modules/ApiClient.js"
+import {
+  markResumeChanged,
+  captureResumeSnapshot,
+  getSnapshotConflicts,
+} from "./modules/StateCoordinator.js"
 import { renderFullPreview }             from "./modules/Preview.js"
 import { calculateATSScore }             from "./modules/Ats.js"
 import { exportPDF }                     from "./modules/Pdf.js"
@@ -105,19 +110,19 @@ function calculateProgress(state) {
     ? {
         key: "projects",
         label: tr.progressProjects,
-        done: (state.projects?.length || 0) > 0 && !!state.projects[0]?.name,
+        done: state.projects?.some(item => item?.name || item?.desc) || false,
       }
     : {
         key: "experience",
         label: tr.progressExperience,
-        done: (state.experience?.length || 0) > 0 && !!state.experience[0]?.title,
+        done: state.experience?.some(item => item?.title || item?.company) || false,
       }
 
   const checks = [
     { key: "name",       label: tr.progressName,       done: !!state.name?.trim() },
     { key: "role",       label: tr.progressRole,       done: !!state.role?.trim() },
     { key: "summary",    label: tr.progressSummary,    done: (state.summary?.trim().length || 0) >= 20 },
-    { key: "education",  label: tr.progressEducation,  done: (state.education?.length || 0) > 0 && !!state.education[0]?.degree },
+    { key: "education",  label: tr.progressEducation,  done: state.education?.some(item => item?.degree || item?.university) || false },
     careerCheck,
     { key: "skills",     label: tr.progressSkills,     done: splitComma(state.skills ?? "").length >= 3 },
   ]
@@ -190,7 +195,9 @@ function updateAll() {
   updateProgressBar(state)
 }
 
-const updateAllDebounced = debounce(updateAll, 120)
+// Debounce coalesces bursts of keystrokes; rAF aligns the DOM write to the
+// next frame so typing never forces mid-frame layout.
+const updateAllDebounced = debounce(() => requestAnimationFrame(updateAll), 120)
 
 // ─── Autosave (decoupled from preview) ───────────────────────────────────────
 // Saves every 5 seconds after last change — not on every keypress.
@@ -220,7 +227,11 @@ function scheduleAutosave() {
   autosave()
 }
 
-function handleStateMutation() {
+function handleStateMutation(changedPaths = ["*"]) {
+  const paths = Array.isArray(changedPaths) ? changedPaths : ["*"]
+  markResumeChanged(paths)
+  cancelRequest("/api/analyze-resume", "Resume changed")
+  cancelRequest("/api/tailor-resume", "Resume changed")
   updateAllDebounced()
   scheduleAutosave()
 }
@@ -258,7 +269,7 @@ function applyTranslation(lang) {
     "educationEmptyTitle","educationEmptyText","experienceEmptyTitle","experienceEmptyText",
     "projectsEmptyTitle","projectsEmptyText","certificationsEmptyTitle","certificationsEmptyText",
     "navPersonal","navEducation","navExperience","navProjects","navSkills",
-    "labelFullName","labelTargetRole","labelEmail","labelPhone",
+    "labelEmail","labelPhone",
     "labelLocation","labelProfileType","labelLinkedin","labelGithub",
     "labelSummary","summaryHint","labelSkills","skillsHint",
     "labelLanguages","languagesHint",
@@ -268,6 +279,10 @@ function applyTranslation(lang) {
     "tailorActionLabel","shareActionLabel","aiActionLabel","exportActionLabel",
     "sampleMenuLabel","saveMenuLabel","clearMenuLabel",
     "sharedViewTitle","sharedViewDescription","wizardPrivacyNote",
+    "skipLinkLabel","exitSharedBtnLabel","makeCopyBtnLabel",
+    "previewZoomOutLabel","previewZoomInLabel",
+    "shareWhatsappLabel","shareEmailLabel","shareLinkedinLabel",
+    "validationSummaryTitle","validationSummaryMessage",
   ]
 
   staticIds.forEach(id => {
@@ -275,10 +290,18 @@ function applyTranslation(lang) {
     if (el && tr[id] !== undefined) el.textContent = tr[id]
   })
 
+  const structuredLabelMap = {
+    labelFullNameText: "labelFullName",
+    labelTargetRoleText: "labelTargetRole",
+  }
+  Object.entries(structuredLabelMap).forEach(([id, key]) => {
+    if ($id(id)) $id(id).textContent = tr[key]
+  })
+
   // Placeholder updates
   const placeholderMap = {
-    fullName:   "fullNamePlaceholder",
-    targetRole: "targetRolePlaceholder",
+    name:       "fullNamePlaceholder",
+    role:       "targetRolePlaceholder",
     email:      "emailPlaceholder",
     phone:      "phonePlaceholder",
     location:   "locationPlaceholder",
@@ -333,6 +356,12 @@ function applyTranslation(lang) {
     themeToggle: tr.actionTheme,
     moreMenuBtn: tr.actionMore,
     mobilePreviewClose: tr.previewClose,
+    previewZoomOut: tr.previewZoomOutLabel,
+    previewZoomReset: tr.previewZoomFitLabel,
+    previewZoomIn: tr.previewZoomInLabel,
+    shareWhatsapp: tr.shareWhatsappLabel,
+    shareEmail: tr.shareEmailLabel,
+    shareLinkedin: tr.shareLinkedinLabel,
   }
   Object.entries(accessibleLabels).forEach(([id, label]) => {
     $id(id)?.setAttribute("aria-label", label)
@@ -345,7 +374,6 @@ function applyTranslation(lang) {
     ".quality-overview": tr.qualityOverviewLabel,
     "#progressChecklist": tr.essentialsLabel,
     ".section-nav": tr.sectionsNavLabel,
-    ".preview-panel": tr.previewRegionLabel,
     "#resumePreview": tr.resumeDocumentLabel,
     "#cvContact": tr.contactInfoLabel,
     "#languagesContainer": tr.languagesListLabel,
@@ -365,6 +393,9 @@ function applyTranslation(lang) {
   // Direction & lang attribute
   document.documentElement.lang = lang
   document.documentElement.dir  = lang === "ar" ? "rtl" : "ltr"
+  if (mobilePreviewVisible) {
+    document.querySelector(".preview-panel")?.setAttribute("aria-label", tr.previewRegionLabel)
+  }
 
   // Language toggle button states
   $all(".lang-btn").forEach(btn => {
@@ -380,6 +411,7 @@ function applyTranslation(lang) {
   if (mobilePreviewLabel) {
     mobilePreviewLabel.textContent = mobilePreviewVisible ? tr.previewToggleHide : tr.previewToggleShow
   }
+  applyPreviewZoom(previewZoom)
   updateSaveStatus($id("saveStatus")?.dataset.status || "saved")
 }
 
@@ -407,7 +439,7 @@ function restoreState(data, onCardChange = handleStateMutation) {
 
   const simpleKeys = ["name","role","email","phone","location","linkedin","github","summary","skills"]
   simpleKeys.forEach(key => {
-    if (inputs[key] && norm[key]) inputs[key].value = norm[key]
+    if (inputs[key]) inputs[key].value = norm[key] ?? ""
   })
   if (inputs.profileType) inputs.profileType.value = norm.profileType
 
@@ -428,6 +460,52 @@ function restoreState(data, onCardChange = handleStateMutation) {
 
 let mobilePreviewVisible = false
 let setMobilePreviewVisibility = () => {}
+
+// A4 paper is 210mm ≈ 794px at 96dpi. The mobile preview scales the paper
+// continuously to fit the viewport instead of jumping between breakpoint
+// steps, with a floor that keeps 11pt body text legible; below the floor
+// the preview pans horizontally rather than shrinking further.
+const PREVIEW_ZOOM_LEVELS = [72, 85, 100]
+let previewZoom = 85
+let previewZoomUserSet = false
+
+function defaultPreviewZoom() {
+  return window.innerWidth < 1200 ? 72 : 85
+}
+
+function applyPreviewZoom(value, { user = false } = {}) {
+  const shell = document.querySelector(".preview-shell")
+  if (!shell) return
+  const next = PREVIEW_ZOOM_LEVELS.includes(value) ? value : defaultPreviewZoom()
+  PREVIEW_ZOOM_LEVELS.forEach(level => shell.classList.remove(`preview-zoom--${level}`))
+  shell.classList.add(`preview-zoom--${next}`)
+  previewZoom = next
+  if (user) previewZoomUserSet = true
+
+  const label = $id("previewZoomLabel")
+  if (label) label.textContent = `${t().previewZoomFitLabel} · ${next}%`
+  const index = PREVIEW_ZOOM_LEVELS.indexOf(next)
+  const outButton = $id("previewZoomOut")
+  const inButton = $id("previewZoomIn")
+  if (outButton) outButton.disabled = index <= 0
+  if (inButton) inButton.disabled = index >= PREVIEW_ZOOM_LEVELS.length - 1
+}
+
+function initPreviewZoomControls() {
+  $id("previewZoomOut")?.addEventListener("click", () => {
+    const index = Math.max(0, PREVIEW_ZOOM_LEVELS.indexOf(previewZoom) - 1)
+    applyPreviewZoom(PREVIEW_ZOOM_LEVELS[index], { user: true })
+  })
+  $id("previewZoomIn")?.addEventListener("click", () => {
+    const index = Math.min(PREVIEW_ZOOM_LEVELS.length - 1, PREVIEW_ZOOM_LEVELS.indexOf(previewZoom) + 1)
+    applyPreviewZoom(PREVIEW_ZOOM_LEVELS[index], { user: true })
+  })
+  $id("previewZoomReset")?.addEventListener("click", () => {
+    previewZoomUserSet = false
+    applyPreviewZoom(defaultPreviewZoom())
+  })
+  applyPreviewZoom(defaultPreviewZoom())
+}
 
 function initMobilePreviewToggle() {
   const toggleBtn    = $id("mobilePreviewToggle")
@@ -454,21 +532,27 @@ function initMobilePreviewToggle() {
       previewPanel.setAttribute("aria-label", t().previewRegionLabel)
       openModal(previewPanel, null, closeBtn ?? previewPanel, "preview-panel--mobile-visible")
       focusTrap.activate()
+      if (!previewZoomUserSet) applyPreviewZoom(defaultPreviewZoom())
     } else {
       focusTrap.deactivate()
       closeModal(previewPanel, null, toggleBtn, "preview-panel--mobile-visible")
       // Restore plain-content semantics for desktop layouts.
-      previewPanel.removeAttribute("role")
+      previewPanel.setAttribute("role", "region")
       previewPanel.removeAttribute("aria-modal")
       previewPanel.removeAttribute("aria-label")
+      previewPanel.setAttribute("aria-labelledby", "previewTitle")
       previewPanel.removeAttribute("aria-hidden")
       previewPanel.inert = false
       previewPanel.removeAttribute("inert")
     }
   }
 
+  initPreviewZoomControls()
   toggleBtn.addEventListener("click", () => setMobilePreviewVisibility(!mobilePreviewVisible))
   closeBtn?.addEventListener("click", () => setMobilePreviewVisibility(false))
+  window.addEventListener("resize", debounce(() => {
+    if (!previewZoomUserSet) applyPreviewZoom(defaultPreviewZoom())
+  }, 150))
 
   // Leaving the mobile breakpoint while the dialog is open must release
   // the scroll lock and modal isolation.
@@ -514,24 +598,27 @@ async function handleOnboardingAI(data) {
 
   // Snapshot the destination fields so a slow response can never
   // silently overwrite text the user typed while waiting.
-  const summaryBefore = inputs.summary?.value ?? ""
-  const skillsBefore  = inputs.skills?.value ?? ""
+  const starterSnapshot = captureResumeSnapshot(getState(), ["summary", "skills"])
+
+  // Persist the non-AI onboarding answers before starting the network call.
+  markResumeChanged(["name", "role", "profileType", "lang"])
+  updateAll()
+  scheduleAutosave()
 
   try {
     const { data: result } = await postJson("/api/generate-onboarding", {
       lang,
-      onboardingData: { name, role, profileType },
-      // name is accepted for backward compatibility but the server
-      // no longer forwards it to the AI provider.
+      onboardingData: { role, profileType },
     }, { key: "/api/generate-onboarding" })
 
+    const conflicts = new Set(getSnapshotConflicts(starterSnapshot, getState()))
     let skippedAny = false
     if (inputs.summary && result.summary) {
-      if (inputs.summary.value === summaryBefore) inputs.summary.value = result.summary
+      if (!conflicts.has("summary")) inputs.summary.value = result.summary
       else skippedAny = true
     }
     if (inputs.skills && result.skills) {
-      if (inputs.skills.value === skillsBefore) inputs.skills.value = result.skills
+      if (!conflicts.has("skills")) inputs.skills.value = result.skills
       else skippedAny = true
     }
 
@@ -615,6 +702,8 @@ function leaveSharedView() {
 function initSharedViewActions() {
   $id("makeCopyBtn")?.addEventListener("click", () => {
     leaveSharedView()
+    resetValidationState()
+    hideValidationSummary()
     const saved = saveData(getState())
     updateSaveStatus(saved ? "saved" : "error")
     showToast(t().toastCopyCreated, saved ? "success" : "error")
@@ -625,11 +714,11 @@ function initSharedViewActions() {
     clearEditorFields()
     resetValidationState()
     hideValidationSummary()
-    const saved = loadData()
-    if (saved) restoreState(saved.state, handleStateMutation)
+    const saved = loadDataResult()
+    if (saved.ok && saved.state) restoreState(saved.state, handleStateMutation)
     updateSummaryCounter()
     updateAll()
-    showToast(t().toastOwnResumeRestored, "info")
+    showToast(saved.ok && saved.state ? t().toastOwnResumeRestored : t().toastNoSavedResume, "info")
   })
 }
 
@@ -665,15 +754,15 @@ function initSectionNavigation() {
  */
 function renderValidationSummary(readiness) {
   const summary = $id("validationSummary")
-  if (!summary) return
+  const heading = $id("validationSummaryTitle")
+  const description = $id("validationSummaryMessage")
+  const list = $id("validationSummaryList")
+  if (!summary || !heading || !description || !list) return
 
-  summary.innerHTML = ""
-  const heading = document.createElement("strong")
-  heading.textContent = readiness.summaryTitle
-  summary.appendChild(heading)
-
-  const list = document.createElement("ul")
-  readiness.errors.forEach(({ id, labelId, message }) => {
+  heading.textContent = readiness.summaryTitle || t().validationSummaryTitle
+  description.textContent = readiness.summaryMessage || t().validationSummaryMessage
+  list.innerHTML = ""
+  ;(readiness.errors || []).forEach(({ id, labelId, message }) => {
     const item = document.createElement("li")
     const link = document.createElement("button")
     link.type = "button"
@@ -688,8 +777,6 @@ function renderValidationSummary(readiness) {
     item.appendChild(document.createTextNode(` — ${message}`))
     list.appendChild(item)
   })
-  summary.appendChild(list)
-
   summary.classList.remove("hidden")
   summary.scrollIntoView({ behavior: "smooth", block: "center" })
   requestAnimationFrame(() => summary.focus())
@@ -699,7 +786,8 @@ function hideValidationSummary() {
   const summary = $id("validationSummary")
   if (!summary) return
   summary.classList.add("hidden")
-  summary.innerHTML = ""
+  const list = $id("validationSummaryList")
+  if (list) list.innerHTML = ""
 }
 
 function updateSummaryCounter() {
@@ -789,7 +877,6 @@ async function applyTailorChange(field, value, expectedCurrent = "") {
   backupData(getState()) // last-known-good before an AI-driven replacement
   target.value = value
   target.dispatchEvent(new Event("input", { bubbles: true }))
-  handleStateMutation()
   return true
 }
 
@@ -811,10 +898,13 @@ function init() {
     enterSharedView()
     showToast(t().toastSharedLoaded, "success")
   } else {
-    const saved = loadData()
-    if (saved) {
+    const saved = loadDataResult()
+    if (saved.ok && saved.state) {
       restoreState(saved.state, handleStateMutation)
       if (saved.migrated) saveData(saved.state) // persist the upgraded shape once
+      if (saved.recovered) showToast(t().toastStorageRecovered, "info", 6000)
+    } else if (!saved.ok) {
+      showToast(t().toastStorageLoadError, "error", 6000)
     } else if (!hasCompletedOnboarding()) {
       initOnboarding({
         onComplete(data) {
@@ -870,11 +960,16 @@ function init() {
       confirmLabel: tr.confirmClearYes,
       cancelLabel:  tr.confirmClearNo,
       variant:      "danger",
+      returnFocusTarget: $id("moreMenuBtn"),
     })
     if (confirmed) {
       autosave.cancel?.()
-      backupData(getState()) // recoverable after an accidental clear
       const cleared = clearData()
+      if (!cleared) {
+        updateSaveStatus("error")
+        showToast(tr.saveStatusError, "error", 5000)
+        return
+      }
       clearEditorFields()
       resetValidationState()
       hideValidationSummary()
@@ -897,6 +992,7 @@ function init() {
         confirmLabel: t().confirmSampleYes,
         cancelLabel: t().confirmClearNo,
         variant: "primary",
+        returnFocusTarget: $id("moreMenuBtn"),
       })
       if (!confirmed) return
       backupData(getState()) // recoverable after replacing with sample data

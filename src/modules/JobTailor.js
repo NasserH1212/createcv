@@ -173,7 +173,6 @@ function renderTailorResult(data, onApply) {
       "summary",
       data.currentSummary,
       data.suggestedSummary,
-      onApply,
       tr
     ))
   }
@@ -184,7 +183,6 @@ function renderTailorResult(data, onApply) {
       "experience",
       data.currentExperience,
       data.suggestedExperience,
-      onApply,
       tr
     ))
   }
@@ -195,7 +193,6 @@ function renderTailorResult(data, onApply) {
       "skills",
       data.currentSkills,
       data.suggestedSkills,
-      onApply,
       tr
     ))
   }
@@ -213,8 +210,8 @@ function renderTailorResult(data, onApply) {
     <div class="tailor-suggestion">
       <div class="tailor-suggestion-head">${escapeHtml(tr.tailorKeywordsTitle)}</div>
       <div class="tailor-suggestion-body">
-        ${missingKeywords ? `<div style="margin-bottom:8px"><strong style="font-size:.82rem;color:var(--color-danger)">${escapeHtml(tr.tailorMissingLabel)}:</strong><div class="tailor-keywords">${missingKeywords}</div></div>` : ""}
-        ${presentKeywords ? `<div><strong style="font-size:.82rem;color:var(--color-success)">${escapeHtml(tr.tailorPresentLabel)}:</strong><div class="tailor-keywords">${presentKeywords}</div></div>` : ""}
+        ${missingKeywords ? `<div class="tailor-keyword-group tailor-keyword-group--spaced"><strong class="tailor-keyword-label tailor-keyword-label--missing">${escapeHtml(tr.tailorMissingLabel)}:</strong><div class="tailor-keywords">${missingKeywords}</div></div>` : ""}
+        ${presentKeywords ? `<div class="tailor-keyword-group"><strong class="tailor-keyword-label tailor-keyword-label--present">${escapeHtml(tr.tailorPresentLabel)}:</strong><div class="tailor-keywords">${presentKeywords}</div></div>` : ""}
       </div>
     </div>` : ""}
 
@@ -251,7 +248,7 @@ function renderTailorResult(data, onApply) {
   })
 }
 
-function buildSuggestion(title, field, current, suggested, onApply, tr) {
+function buildSuggestion(title, field, current, suggested, tr) {
   const safeOld = escapeHtml(current || "—")
   const safeNew = escapeHtml(suggested || "")
 

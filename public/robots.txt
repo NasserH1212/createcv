@@ -1,3 +1,6 @@
 User-agent: *
 Allow: /
+
+# Shared ?cv= URLs are served with X-Robots-Tag: noindex by the application.
+# Do not disallow them here; crawlers must be able to receive that header.
 Sitemap: https://createcvpro.com/sitemap.xml

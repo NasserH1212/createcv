@@ -107,7 +107,7 @@ function normalizeTailor(data, resume) {
     currentSummary: resume.summary,
     suggestedSkills: string(data.suggestedSkills, 500),
     currentSkills: resume.skills,
-    suggestedExperience: string(data.suggestedExperience, 1200),
+    suggestedExperience: string(data.suggestedExperience, 2000),
     currentExperience: resume.experience?.[0]?.desc || "",
   }
 }

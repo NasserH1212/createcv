@@ -33,16 +33,26 @@ function setRetryAfter(res, retryAfterMs) {
   res.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))))
 }
 
+async function protectedStoreCall(operation) {
+  try {
+    return await operation()
+  } catch (error) {
+    if (error instanceof AppError) throw error
+    throw new AppError(503, "QUOTA_STORE_UNAVAILABLE", "AI request protection is temporarily unavailable.")
+  }
+}
+
 function createEarlyApiGuard({ config, storePromise }) {
   return asyncRoute(async (req, res, next) => {
     if (req.method === "OPTIONS") return next()
+    if (req.path === "/health" || req.path.startsWith("/health/") || req.path === "/ready") return next()
     const store = await storePromise
     const ip = clientIp(req, config.proxyMode, { strict: false })
-    const result = await store.consume([{
+    const result = await protectedStoreCall(() => store.consume([{
       key: `api:${digest(ip)}:minute`,
       windowMs: 60 * 1000,
       limit: config.apiRatePerMinute,
-    }])
+    }]))
     if (!result.allowed) {
       setRetryAfter(res, result.retryAfterMs)
       throw new AppError(429, "API_RATE_LIMITED", "Too many requests. Please slow down.")
@@ -92,26 +102,26 @@ function createAiGuard({ config, storePromise }) {
     timeout.unref?.()
 
     try {
-      duplicateHandle = await store.claimDuplicate(duplicateKey, config.aiRequestTimeoutMs + 5000)
+      duplicateHandle = await protectedStoreCall(() => store.claimDuplicate(duplicateKey, config.aiRequestTimeoutMs + 5000))
       if (!duplicateHandle) {
         throw new AppError(409, "DUPLICATE_AI_REQUEST", "An identical AI request is already in progress.")
       }
 
-      const quota = await store.consume(quotaEntries("ai", [ipIdentity, clientIdentity], {
+      const quota = await protectedStoreCall(() => store.consume(quotaEntries("ai", [ipIdentity, clientIdentity], {
         minute: config.aiMinuteLimit,
         hour: config.aiHourLimit,
         day: config.aiDayLimit,
-      }))
+      })))
       if (!quota.allowed) {
         setRetryAfter(res, quota.retryAfterMs)
-        throw new AppError(429, "AI_RATE_LIMITED", "AI request limit reached. Please try again later.")
+        throw new AppError(429, "AI_QUOTA_EXCEEDED", "AI request limit reached. Please try again later.")
       }
 
-      concurrencyHandle = await store.acquire([
+      concurrencyHandle = await protectedStoreCall(() => store.acquire([
         { key: "concurrency:global", limit: config.aiGlobalConcurrency },
         { key: `concurrency:${ipIdentity}`, limit: config.aiClientConcurrency },
         { key: `concurrency:${clientIdentity}`, limit: config.aiClientConcurrency },
-      ], config.aiRequestTimeoutMs + 5000)
+      ], config.aiRequestTimeoutMs + 5000))
       if (!concurrencyHandle) {
         throw new AppError(429, "AI_CONCURRENCY_LIMIT", "Another AI request is already in progress. Please wait for it to finish.")
       }

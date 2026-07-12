@@ -4,14 +4,17 @@
   "description": "Professional bilingual ATS Resume Builder — Arabic + English",
   "private": true,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24.8.0 <25"
   },
   "scripts": {
     "start": "node server/server.js",
     "dev": "node --watch server/server.js",
-    "lint": "eslint \"src/**/*.js\" \"server/**/*.js\" \"tests/**/*.cjs\"",
+    "lint": "eslint \"src/**/*.js\" \"src/**/*.mjs\" \"server/**/*.js\" \"tests/**/*.cjs\" \"playwright.config.cjs\"",
     "test": "node --test tests/*.test.cjs",
-    "check": "npm run lint && npm test"
+    "test:html": "html-validate \"public/*.html\"",
+    "test:e2e": "playwright test",
+    "test:a11y": "playwright test tests/e2e/accessibility.spec.cjs",
+    "check": "npm run lint && npm test && npm run test:html"
   },
   "dependencies": {
     "@redis/client": "^6.1.0",

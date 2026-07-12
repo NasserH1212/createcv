@@ -6,7 +6,7 @@
 
 "use strict"
 
-import { $id } from "./Utils.js"
+import { $id, escapeHtml } from "./Utils.js"
 import { t }        from "./I18n.js"
 
 // ─── Toast System ─────────────────────────────────────────────────────────────
@@ -31,8 +31,9 @@ export function showToast(message, type = "success", duration = 3200) {
 
   const toast = document.createElement("div")
   toast.className = `toast toast--${type}`
-  toast.setAttribute("role", "status")
-  toast.setAttribute("aria-live", "polite")
+  const assertive = type === "error"
+  toast.setAttribute("role", assertive ? "alert" : "status")
+  toast.setAttribute("aria-live", assertive ? "assertive" : "polite")
   toast.textContent = message
   container.appendChild(toast)
 
@@ -58,15 +59,25 @@ export function showToast(message, type = "success", duration = 3200) {
  * @param {string} [options.confirmLabel]
  * @param {string} [options.cancelLabel]
  * @param {"danger"|"primary"} [options.variant]
+ * @param {HTMLElement|null} [options.returnFocusTarget]
  * @returns {Promise<boolean>}
  */
-export function showConfirm({ title, body, confirmLabel, cancelLabel, variant = "danger" }) {
+export function showConfirm({
+  title,
+  body,
+  confirmLabel,
+  cancelLabel,
+  variant = "danger",
+  returnFocusTarget,
+}) {
   return new Promise(resolve => {
     // Resolve and clean up an existing confirmation before opening another one.
     activeConfirmCleanup?.(false)
 
-    const returnFocusTarget = document.activeElement instanceof HTMLElement
-      ? document.activeElement
+    const opener = returnFocusTarget instanceof HTMLElement
+      ? returnFocusTarget
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
       : null
 
     const overlay = document.createElement("div")
@@ -82,11 +93,11 @@ export function showConfirm({ title, body, confirmLabel, cancelLabel, variant = 
     dialog.setAttribute("aria-describedby", "confirmBody")
 
     dialog.innerHTML = `
-      <h3 id="confirmTitle" class="confirm-title">${title}</h3>
-      <p id="confirmBody" class="confirm-body">${body}</p>
+      <h3 id="confirmTitle" class="confirm-title">${escapeHtml(title)}</h3>
+      <p id="confirmBody" class="confirm-body">${escapeHtml(body)}</p>
       <div class="confirm-actions">
-        <button type="button" id="confirmCancelBtn" class="btn btn-soft">${cancelLabel ?? "Cancel"}</button>
-        <button type="button" id="confirmOkBtn" class="btn btn--${variant}">${confirmLabel ?? "Confirm"}</button>
+        <button type="button" id="confirmCancelBtn" class="btn btn-soft">${escapeHtml(cancelLabel ?? "Cancel")}</button>
+        <button type="button" id="confirmOkBtn" class="btn btn--${variant === "primary" ? "primary" : "danger"}">${escapeHtml(confirmLabel ?? "Confirm")}</button>
       </div>
     `
 
@@ -111,7 +122,7 @@ export function showConfirm({ title, body, confirmLabel, cancelLabel, variant = 
       activeConfirmCleanup = null
       document.removeEventListener("keydown", onKey, true)
       focusTrap.deactivate()
-      closeModal(dialog, overlay, returnFocusTarget)
+      closeModal(dialog, overlay, opener)
       overlay.remove()
       dialog.remove()
       resolve(result)
