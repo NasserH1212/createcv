@@ -4,7 +4,7 @@
   "description": "Professional bilingual ATS Resume Builder — Arabic + English",
   "private": true,
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
     "start": "node server/server.js",
@@ -14,6 +14,7 @@
     "check": "npm run lint && npm test"
   },
   "dependencies": {
+    "compression": "^1.8.1",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",
     "express": "^4.18.3",
