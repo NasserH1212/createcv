@@ -1,0 +1,102 @@
+/**
+ * Validation.js — friendly client-side validation for export-critical fields.
+ *
+ * Validation is deliberately quiet while users type. Errors appear on blur,
+ * then update live until corrected. Export performs a final readiness check.
+ */
+
+"use strict"
+
+import { safeHttpUrl } from "./Utils.js"
+import { currentLang } from "./I18n.js"
+
+const FIELD_RULES = {
+  fullName: "required",
+  targetRole: "required",
+  email: "email",
+  phone: "phone",
+  linkedin: "url",
+  github: "url",
+}
+
+const messages = {
+  en: {
+    required: "This field is required before export.",
+    email: "Enter a valid email address.",
+    phone: "Enter a valid phone number with at least 7 digits.",
+    url: "Enter a valid web address, such as linkedin.com/in/name.",
+    content: "Add a summary, skills, education, experience, or a project before export.",
+  },
+  ar: {
+    required: "هذا الحقل مطلوب قبل التصدير.",
+    email: "أدخل بريداً إلكترونياً صحيحاً.",
+    phone: "أدخل رقم هاتف صحيحاً يحتوي على 7 أرقام على الأقل.",
+    url: "أدخل رابطاً صحيحاً، مثل linkedin.com/in/name.",
+    content: "أضف ملخصاً أو مهارات أو تعليماً أو خبرة أو مشروعاً قبل التصدير.",
+  },
+}
+
+function message(key) {
+  return (messages[currentLang] ?? messages.en)[key]
+}
+
+function ruleError(input, rule) {
+  const value = input.value.trim()
+  if (rule === "required") return value ? "" : message("required")
+  if (!value) return ""
+  if (rule === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u.test(value) ? "" : message("email")
+  if (rule === "phone") return value.replace(/\D/g, "").length >= 7 ? "" : message("phone")
+  if (rule === "url") return safeHttpUrl(value) ? "" : message("url")
+  return ""
+}
+
+function errorElement(input) {
+  const ids = (input.getAttribute("aria-describedby") ?? "").split(/\s+/)
+  const errorId = ids.find(id => id.endsWith("Error"))
+  return errorId ? document.getElementById(errorId) : null
+}
+
+export function validateField(input) {
+  if (!input) return true
+  const rule = FIELD_RULES[input.id]
+  if (!rule) return true
+
+  const error = ruleError(input, rule)
+  input.setAttribute("aria-invalid", String(Boolean(error)))
+  input.classList.toggle("field-control--invalid", Boolean(error))
+  const target = errorElement(input)
+  if (target) target.textContent = error
+  return !error
+}
+
+export function initValidation() {
+  Object.keys(FIELD_RULES).forEach(id => {
+    const input = document.getElementById(id)
+    if (!input) return
+    input.addEventListener("blur", () => validateField(input))
+    input.addEventListener("input", () => {
+      if (input.getAttribute("aria-invalid") === "true") validateField(input)
+    })
+  })
+}
+
+export function validateExportReadiness(state) {
+  const name = document.getElementById("fullName")
+  const role = document.getElementById("targetRole")
+  const basicsValid = [name, role].every(validateField)
+  if (!basicsValid) {
+    return { valid: false, focusTarget: [name, role].find(el => el?.getAttribute("aria-invalid") === "true"), message: message("required") }
+  }
+
+  const hasContent = Boolean(
+    state.summary?.trim().length >= 20 ||
+    state.skills?.trim() ||
+    state.education?.some(item => item.degree || item.university) ||
+    state.experience?.some(item => item.title || item.company) ||
+    state.projects?.some(item => item.name)
+  )
+
+  return hasContent
+    ? { valid: true }
+    : { valid: false, focusTarget: document.getElementById("summary"), message: message("content") }
+}

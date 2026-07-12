@@ -35,13 +35,49 @@ export function debounce(fn, ms) {
 }
 
 /**
- * Splits a comma-separated string into a trimmed array, removing empty entries.
+ * Splits a human-entered list into trimmed values, removing empty entries.
+ * Supports English/Arabic commas, English/Arabic semicolons, and new lines.
  * @param {string} text
  * @returns {string[]}
  */
 export function splitComma(text) {
-  if (!text) return []
-  return text.split(",").map(v => v.trim()).filter(Boolean)
+  if (typeof text !== "string" || !text.trim()) return []
+  return text.split(/[,\u060c;\u061b\r\n]+/u).map(v => v.trim()).filter(Boolean)
+}
+
+/**
+ * Normalizes a user-entered web URL and rejects unsafe protocols.
+ * Bare domains are treated as HTTPS URLs.
+ *
+ * @param {unknown} value
+ * @returns {string|null} A normalized http(s) URL, otherwise null.
+ */
+export function safeHttpUrl(value) {
+  if (typeof value !== "string") return null
+
+  const raw = value.trim()
+  if (!raw) return null
+
+  const isBareHostWithPort = /^(?:(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d-]+|localhost|127(?:\.\d{1,3}){3}|\[::1\]):\d{1,5}(?:[/?#]|$)/i.test(raw)
+  const hasExplicitScheme = /^[a-z][a-z\d+.-]*:/i.test(raw) && !isBareHostWithPort
+  const candidate = raw.startsWith("//")
+    ? `https:${raw}`
+    : hasExplicitScheme
+      ? raw
+      : `https://${raw}`
+
+  try {
+    const parsed = new URL(candidate)
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) return null
+    const hasWebPrefix = raw.startsWith("//") || hasExplicitScheme
+    const isBareWebHost = parsed.hostname === "localhost"
+      || parsed.hostname.includes(".")
+      || parsed.hostname.includes(":")
+    if (!hasWebPrefix && !isBareWebHost) return null
+    return parsed.href
+  } catch {
+    return null
+  }
 }
 
 /**

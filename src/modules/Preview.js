@@ -8,8 +8,8 @@
 
 "use strict"
 
-import { escapeHtml, splitComma, $id } from "./Utils.js"
-import { currentLang, t }              from "./I18n.js"
+import { escapeHtml, safeHttpUrl, splitComma, $id } from "./Utils.js"
+import { currentLang }                            from "./I18n.js"
 
 // ─── Preview element references ───────────────────────────────────────────────
 // Cached once — these elements never change between renders.
@@ -147,10 +147,10 @@ export function renderProjectsPreview(data) {
     const title = document.createElement("div")
     title.className = "resume-item-title"
 
-    if (item.url) {
+    const projectUrl = safeHttpUrl(item.url)
+    if (projectUrl) {
       const a = document.createElement("a")
-      // Use textContent-based assignment (not escapeHtml) — href is set via property, not innerHTML
-      a.href   = item.url
+      a.href   = projectUrl
       a.target = "_blank"
       a.rel    = "noopener noreferrer"
       a.textContent = item.name
@@ -271,12 +271,10 @@ export function renderFullPreview(formState) {
 
   // Summary
   const summaryEl      = pv.summary()
-  const summarySectionEl = $id("summarySection")
-  if (summaryEl) {
-    summaryEl.textContent = summary || (isAr ? "ملخصك المهني سيظهر هنا." : "Your professional summary will appear here.")
-    // Always show summary section (even if empty, shows placeholder)
-    summarySectionEl?.classList.remove("empty-section")
-  }
+  const normalizedSummary = typeof summary === "string" ? summary.trim() : ""
+  if (summaryEl) summaryEl.textContent = normalizedSummary
+  if (normalizedSummary) showSection("summarySection")
+  else hideSection("summarySection")
 
   // Dynamic sections
   renderEducationPreview(education)

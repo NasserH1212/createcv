@@ -8,7 +8,7 @@
 
 "use strict"
 
-import { escapeHtml } from "./Utils.js"
+import { escapeHtml, uid } from "./Utils.js"
 import { currentLang, t } from "./I18n.js"
 import { showToast } from "./Ui.js"
 
@@ -52,23 +52,36 @@ export function createAiWriteButton(descTextarea, onUpdate) {
 
   const tr = t()
   const remaining = getRemainingUses()
+  const instanceId = uid()
+  const formId = `ai-write-form-${instanceId}`
+  const jobTitleId = `ai-write-job-${instanceId}`
+  const achievementId = `ai-write-achievement-${instanceId}`
+  const yearsId = `ai-write-years-${instanceId}`
 
   // ── Main Button ──
   const btn = document.createElement("button")
   btn.type = "button"
   btn.className = "btn btn-ai btn-sm ai-write-btn"
   btn.textContent = tr.aiWriteBtn
+  btn.setAttribute("aria-controls", formId)
+  btn.setAttribute("aria-expanded", "false")
   container.appendChild(btn)
 
   // ── Remaining counter ──
   const counter = document.createElement("span")
   counter.className = "ai-write-counter"
+  counter.setAttribute("aria-live", "polite")
   updateCounter(counter, remaining)
   container.appendChild(counter)
 
   // ── Inline Form (hidden initially) ──
   const form = document.createElement("div")
+  form.id = formId
   form.className = "ai-write-form hidden"
+  form.setAttribute("role", "group")
+  form.setAttribute("aria-label", tr.aiWriteBtn)
+  form.setAttribute("aria-hidden", "true")
+  form.setAttribute("aria-busy", "false")
 
   // Try to auto-fill job title from the card's title input
   const cardEl = descTextarea.closest(".item-card")
@@ -77,19 +90,19 @@ export function createAiWriteButton(descTextarea, onUpdate) {
   form.innerHTML = `
     <div class="ai-write-fields">
       <div class="field">
-        <label>${escapeHtml(tr.aiWriteJobTitle)}</label>
-        <input type="text" class="ai-write-input" data-ai="jobTitle" maxlength="120"
+        <label for="${jobTitleId}">${escapeHtml(tr.aiWriteJobTitle)}</label>
+        <input id="${jobTitleId}" type="text" class="ai-write-input" data-ai="jobTitle" maxlength="120"
                value="${escapeHtml(titleInput?.value || "")}"
                placeholder="${currentLang === "ar" ? "مثال: مهندس برمجيات" : "e.g. Software Engineer"}" />
       </div>
       <div class="field">
-        <label>${escapeHtml(tr.aiWriteAchievement)}</label>
-        <input type="text" class="ai-write-input" data-ai="achievement" maxlength="300"
+        <label for="${achievementId}">${escapeHtml(tr.aiWriteAchievement)}</label>
+        <input id="${achievementId}" type="text" class="ai-write-input" data-ai="achievement" maxlength="300"
                placeholder="${currentLang === "ar" ? "مثال: بنيت نظام إدارة محتوى" : "e.g. Built a CMS from scratch"}" />
       </div>
       <div class="field">
-        <label>${escapeHtml(tr.aiWriteYears)}</label>
-        <input type="text" class="ai-write-input" data-ai="years" maxlength="10"
+        <label for="${yearsId}">${escapeHtml(tr.aiWriteYears)}</label>
+        <input id="${yearsId}" type="text" class="ai-write-input" data-ai="years" maxlength="10"
                placeholder="${currentLang === "ar" ? "مثال: 3" : "e.g. 3"}" />
       </div>
     </div>
@@ -97,11 +110,13 @@ export function createAiWriteButton(descTextarea, onUpdate) {
       <button type="button" class="btn btn-ai btn-sm ai-write-generate">${escapeHtml(tr.aiWriteGenerate)}</button>
       <button type="button" class="btn btn-soft btn-sm ai-write-cancel">${escapeHtml(tr.aiWriteCancel)}</button>
     </div>
-    <div class="ai-write-loading hidden">
-      <div class="ai-spinner" role="status"></div>
+    <div class="ai-write-loading hidden" role="status" aria-live="polite" aria-atomic="true"
+         aria-hidden="true" tabindex="-1">
+      <div class="ai-spinner" aria-hidden="true"></div>
       <span>${escapeHtml(tr.aiWriteLoading)}</span>
     </div>
-    <div class="ai-write-result hidden"></div>
+    <div class="ai-write-result hidden" role="region" aria-live="polite" aria-atomic="true"
+         aria-label="${escapeHtml(tr.aiWriteBtn)}" aria-hidden="true" tabindex="-1"></div>
   `
   container.appendChild(form)
 
@@ -119,14 +134,19 @@ export function createAiWriteButton(descTextarea, onUpdate) {
       jtInput.value = titleInput.value
     }
     form.classList.remove("hidden")
+    form.setAttribute("aria-hidden", "false")
     btn.classList.add("hidden")
+    btn.setAttribute("aria-expanded", "true")
     form.querySelector('[data-ai="jobTitle"]')?.focus()
   })
 
   // Cancel
   form.querySelector(".ai-write-cancel")?.addEventListener("click", () => {
     form.classList.add("hidden")
+    form.setAttribute("aria-hidden", "true")
     btn.classList.remove("hidden")
+    btn.setAttribute("aria-expanded", "false")
+    btn.focus()
   })
 
   // Generate
@@ -157,10 +177,16 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   const fields   = form.querySelector(".ai-write-fields")
 
   // Show loading
+  form.setAttribute("aria-busy", "true")
   loading?.classList.remove("hidden")
+  loading?.setAttribute("aria-hidden", "false")
   actions?.classList.add("hidden")
+  actions?.setAttribute("aria-hidden", "true")
   fields?.classList.add("hidden")
+  fields?.setAttribute("aria-hidden", "true")
   result?.classList.add("hidden")
+  result?.setAttribute("aria-hidden", "true")
+  requestAnimationFrame(() => loading?.focus({ preventScroll: true }))
 
   try {
     const response = await fetch("/api/generate-description", {
@@ -179,6 +205,10 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
     const data = await response.json()
     const bullets = data.bullets || []
 
+    if (data.mode === "demo") {
+      showToast(tr.aiWriteDemo, "info", 6000)
+    }
+
     if (!bullets.length) {
       throw new Error("Empty response")
     }
@@ -190,14 +220,21 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
 
     // Show result
     loading?.classList.add("hidden")
+    loading?.setAttribute("aria-hidden", "true")
+    form.setAttribute("aria-busy", "false")
     renderResult(result, bullets, form, descTextarea, mainBtn, counter, onUpdate)
 
   } catch (err) {
     console.error("[AiWriter]", err.message)
     loading?.classList.add("hidden")
+    loading?.setAttribute("aria-hidden", "true")
     actions?.classList.remove("hidden")
+    actions?.setAttribute("aria-hidden", "false")
     fields?.classList.remove("hidden")
+    fields?.setAttribute("aria-hidden", "false")
+    form.setAttribute("aria-busy", "false")
     showToast(tr.aiWriteError, "error")
+    requestAnimationFrame(() => form.querySelector(".ai-write-generate")?.focus())
   }
 }
 
@@ -218,6 +255,8 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn, counter, o
     </div>
   `
   resultEl.classList.remove("hidden")
+  resultEl.setAttribute("aria-hidden", "false")
+  requestAnimationFrame(() => resultEl.focus({ preventScroll: true }))
 
   // "Use This" — insert bullets into textarea
   resultEl.querySelector(".ai-write-use")?.addEventListener("click", () => {
@@ -228,10 +267,15 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn, counter, o
 
     // Close form
     form.classList.add("hidden")
+    form.setAttribute("aria-hidden", "true")
+    form.setAttribute("aria-busy", "false")
     resultEl.classList.add("hidden")
+    resultEl.setAttribute("aria-hidden", "true")
     mainBtn.classList.remove("hidden")
+    mainBtn.setAttribute("aria-expanded", "false")
 
     showToast("✓", "success", 1500)
+    descTextarea.focus({ preventScroll: true })
   })
 
   // "Try Again" — go back to form
@@ -241,8 +285,15 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn, counter, o
       return
     }
     resultEl.classList.add("hidden")
-    form.querySelector(".ai-write-fields")?.classList.remove("hidden")
-    form.querySelector(".ai-write-actions")?.classList.remove("hidden")
+    resultEl.setAttribute("aria-hidden", "true")
+    const fields = form.querySelector(".ai-write-fields")
+    const actions = form.querySelector(".ai-write-actions")
+    fields?.classList.remove("hidden")
+    fields?.setAttribute("aria-hidden", "false")
+    actions?.classList.remove("hidden")
+    actions?.setAttribute("aria-hidden", "false")
+    form.setAttribute("aria-busy", "false")
+    form.querySelector('[data-ai="jobTitle"]')?.focus({ preventScroll: true })
   })
 }
 

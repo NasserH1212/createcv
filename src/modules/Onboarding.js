@@ -9,7 +9,8 @@
 "use strict"
 
 import { $id } from "./Utils.js"
-import { t, setLang, currentLang } from "./I18n.js"
+import { t, setLang } from "./I18n.js"
+import { openModal, closeModal, createFocusTrap } from "./Ui.js"
 
 const ONBOARDING_KEY = "createcv_onboarded"
 
@@ -22,7 +23,9 @@ export function hasCompletedOnboarding() {
 
 /** Mark onboarding as done */
 function markOnboardingDone() {
-  try { localStorage.setItem(ONBOARDING_KEY, "1") } catch {}
+  try { localStorage.setItem(ONBOARDING_KEY, "1") } catch {
+    // Private browsing or a restrictive policy can disable local storage.
+  }
 }
 
 /**
@@ -30,78 +33,121 @@ function markOnboardingDone() {
  * @param {object} callbacks
  * @param {Function} callbacks.onComplete — called with { name, role, profileType, lang, useAI }
  */
-export function initOnboarding(callbacks) {
+export function initOnboarding(callbacks = {}) {
   const overlay = $id("onboardingOverlay")
-  if (!overlay) return
+  const wizard = overlay?.querySelector(".onboarding-wizard")
+  if (!overlay || !wizard) return
 
   let chosenLang = "en"
   let chosenProfile = "experienced"
   let currentStep = 1
+  let finished = false
 
   const step1 = $id("wizardStep1")
   const step2 = $id("wizardStep2")
   const step3 = $id("wizardStep3")
+  const steps = [step1, step2, step3]
+  const langBtns = Array.from(overlay.querySelectorAll("[data-wizard-lang]"))
+  const profileBtns = Array.from(overlay.querySelectorAll("[data-profile]"))
+  const profileGroup = overlay.querySelector(".wizard-profile-buttons")
+  const skipBtn = $id("wizardSkipBtn")
+  const focusTrap = createFocusTrap(wizard)
 
-  // Show the wizard
-  overlay.classList.remove("hidden")
-  overlay.setAttribute("aria-hidden", "false")
-  document.body.style.overflow = "hidden"
+  const step1Subtitle = step1?.querySelector(".wizard-subtitle")
+  const step1SubtitleAr = step1?.querySelector(".wizard-subtitle-ar")
+  if (step1Subtitle) step1Subtitle.id = "wizardStep1Subtitle"
+  if (step1SubtitleAr) {
+    step1SubtitleAr.id = "wizardStep1SubtitleAr"
+    step1SubtitleAr.lang = "ar"
+    step1SubtitleAr.dir = "rtl"
+  }
+  overlay.querySelector('[data-wizard-lang="ar"]')?.setAttribute("lang", "ar")
 
-  // ─── Step 1: Language Selection ───────────────────
-  const langBtns = overlay.querySelectorAll("[data-wizard-lang]")
+  const announcer = document.createElement("div")
+  announcer.className = "sr-only"
+  announcer.setAttribute("role", "status")
+  announcer.setAttribute("aria-live", "polite")
+  announcer.setAttribute("aria-atomic", "true")
+  wizard.appendChild(announcer)
+
+  if (profileGroup) {
+    profileGroup.setAttribute("role", "group")
+    profileGroup.setAttribute("aria-labelledby", "wizardLabelProfile")
+  }
+
+  function selectProfile(selectedBtn) {
+    chosenProfile = selectedBtn.dataset.profile || "experienced"
+    profileBtns.forEach(btn => {
+      const selected = btn === selectedBtn
+      btn.classList.toggle("wizard-profile-btn--active", selected)
+      btn.setAttribute("aria-pressed", String(selected))
+    })
+  }
+
+  profileBtns.forEach(btn => {
+    btn.setAttribute(
+      "aria-pressed",
+      String(btn.classList.contains("wizard-profile-btn--active"))
+    )
+    btn.addEventListener("click", () => selectProfile(btn))
+  })
+
   langBtns.forEach(btn => {
     btn.addEventListener("click", () => {
-      chosenLang = btn.dataset.wizardLang
+      chosenLang = btn.dataset.wizardLang === "ar" ? "ar" : "en"
       goToStep(2)
     })
   })
 
-  // ─── Step 2: Basic Info ───────────────────────────
-  const profileBtns = overlay.querySelectorAll("[data-profile]")
-  profileBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      chosenProfile = btn.dataset.profile
-      profileBtns.forEach(b => b.classList.remove("wizard-profile-btn--active"))
-      btn.classList.add("wizard-profile-btn--active")
-    })
-  })
-
   $id("wizardBackBtn")?.addEventListener("click", () => goToStep(1))
+  $id("wizardNextBtn")?.addEventListener("click", () => goToStep(3))
+  $id("wizardStartScratch")?.addEventListener("click", () => finish(false))
+  $id("wizardStartAI")?.addEventListener("click", () => finish(true))
+  skipBtn?.addEventListener("click", () => finish(false, { blank: true }))
 
-  $id("wizardNextBtn")?.addEventListener("click", () => {
-    goToStep(3)
-  })
+  function onDocumentKeyDown(event) {
+    if (event.key !== "Escape" || finished) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    finish(false, { blank: true })
+  }
+  document.addEventListener("keydown", onDocumentKeyDown, true)
 
-  // ─── Step 3: Start ───────────────────────────────
-  $id("wizardStartScratch")?.addEventListener("click", () => {
-    finish(false)
-  })
+  function focusCurrentStep() {
+    const target = currentStep === 1
+      ? langBtns[0]
+      : currentStep === 2
+        ? $id("wizardName")
+        : $id("wizardStartScratch")
+    target?.focus({ preventScroll: true })
+  }
 
-  $id("wizardStartAI")?.addEventListener("click", () => {
-    finish(true)
-  })
-
-  // ─── Navigation ──────────────────────────────────
   function goToStep(step) {
-    currentStep = step
-    ;[step1, step2, step3].forEach(el => {
-      if (el) el.classList.remove("wizard-step--active")
+    if (finished) return
+    currentStep = Math.min(3, Math.max(1, step))
+
+    steps.forEach((el, index) => {
+      if (!el) return
+      const active = index === currentStep - 1
+      el.classList.toggle("wizard-step--active", active)
+      el.setAttribute("aria-hidden", String(!active))
     })
 
-    const target = step === 1 ? step1 : step === 2 ? step2 : step3
-    if (target) {
-      target.classList.add("wizard-step--active")
-    }
+    if (currentStep >= 2) applyWizardTranslations(chosenLang)
 
-    // Apply translations when moving to step 2+
-    if (step >= 2) {
-      applyWizardTranslations(chosenLang)
-    }
+    const titleIds = ["wizardTitle", "wizardStep2Title", "wizardStep3Title"]
+    const descriptionIds = [
+      "wizardStep1Subtitle wizardStep1SubtitleAr",
+      "wizardStep2Subtitle",
+      "wizardStep3Subtitle",
+    ]
+    wizard.setAttribute("aria-labelledby", titleIds[currentStep - 1])
+    wizard.setAttribute("aria-describedby", descriptionIds[currentStep - 1])
 
-    // Auto-focus name field on step 2
-    if (step === 2) {
-      setTimeout(() => $id("wizardName")?.focus(), 300)
-    }
+    const title = $id(titleIds[currentStep - 1])?.textContent || ""
+    const stepLabel = chosenLang === "ar" ? "الخطوة" : "Step"
+    announcer.textContent = `${stepLabel} ${currentStep} / 3. ${title}`
+    requestAnimationFrame(focusCurrentStep)
   }
 
   function applyWizardTranslations(lang) {
@@ -109,56 +155,58 @@ export function initOnboarding(callbacks) {
     const tr = t()
     const dir = lang === "ar" ? "rtl" : "ltr"
 
-    // Apply direction to wizard
-    const wizard = overlay.querySelector(".onboarding-wizard")
-    if (wizard) wizard.style.direction = dir
+    document.documentElement.lang = lang
+    document.documentElement.dir = dir
+    wizard.style.direction = dir
 
-    // Update text
     const updates = {
-      wizardStep2Title:       "wizardStep2Title",
-      wizardStep2Subtitle:    "wizardStep2Subtitle",
-      wizardLabelName:        "wizardLabelName",
-      wizardLabelRole:        "wizardLabelRole",
-      wizardLabelProfile:     "wizardLabelProfile",
-      wizardProfileExp:       "wizardProfileExp",
-      wizardProfileGrad:      "wizardProfileGrad",
-      wizardStep3Title:       "wizardStep3Title",
-      wizardStep3Subtitle:    "wizardStep3Subtitle",
+      wizardTitle:             "wizardTitle",
+      wizardStep1Subtitle:     "wizardSubtitle",
+      wizardStep2Title:        "wizardStep2Title",
+      wizardStep2Subtitle:     "wizardStep2Subtitle",
+      wizardLabelName:         "wizardLabelName",
+      wizardLabelRole:         "wizardLabelRole",
+      wizardLabelProfile:      "wizardLabelProfile",
+      wizardProfileExp:        "wizardProfileExp",
+      wizardProfileGrad:       "wizardProfileGrad",
+      wizardStep3Title:        "wizardStep3Title",
+      wizardStep3Subtitle:     "wizardStep3Subtitle",
       wizardStartScratchLabel: "wizardStartScratchLabel",
-      wizardStartScratchDesc: "wizardStartScratchDesc",
-      wizardStartAILabel:     "wizardStartAILabel",
-      wizardStartAIDesc:      "wizardStartAIDesc",
+      wizardStartScratchDesc:  "wizardStartScratchDesc",
+      wizardStartAILabel:      "wizardStartAILabel",
+      wizardStartAIDesc:       "wizardStartAIDesc",
+      wizardSkipBtn:           "wizardSkipBtn",
+      wizardPrivacyNote:       "wizardPrivacyNote",
     }
     Object.entries(updates).forEach(([elId, trKey]) => {
       const el = $id(elId)
       if (el && tr[trKey]) el.textContent = tr[trKey]
     })
 
-    // Update button text
     const backBtn = $id("wizardBackBtn")
     const nextBtn = $id("wizardNextBtn")
     if (backBtn) backBtn.textContent = tr.wizardBackBtn
     if (nextBtn) nextBtn.textContent = tr.wizardNextBtn
 
-    // Update placeholders
     const nameInput = $id("wizardName")
     const roleInput = $id("wizardRole")
     if (nameInput) nameInput.placeholder = tr.wizardNamePlaceholder
     if (roleInput) roleInput.placeholder = tr.wizardRolePlaceholder
   }
 
-  function finish(useAI) {
-    const name = $id("wizardName")?.value?.trim() || ""
-    const role = $id("wizardRole")?.value?.trim() || ""
+  function finish(useAI, { blank = false } = {}) {
+    if (finished) return
+    finished = true
 
+    const name = blank ? "" : ($id("wizardName")?.value?.trim() || "")
+    const role = blank ? "" : ($id("wizardRole")?.value?.trim() || "")
     markOnboardingDone()
 
-    // Close wizard
-    overlay.classList.add("hidden")
-    overlay.setAttribute("aria-hidden", "true")
-    document.body.style.overflow = ""
+    document.removeEventListener("keydown", onDocumentKeyDown, true)
+    focusTrap.deactivate()
+    closeModal(overlay, null, $id("fullName"), null)
 
-    callbacks.onComplete({
+    callbacks.onComplete?.({
       name,
       role,
       profileType: chosenProfile,
@@ -166,4 +214,8 @@ export function initOnboarding(callbacks) {
       useAI,
     })
   }
+
+  focusTrap.activate()
+  openModal(overlay, null, langBtns[0], null)
+  goToStep(1)
 }

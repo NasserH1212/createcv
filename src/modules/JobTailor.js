@@ -10,8 +10,13 @@
 
 import { escapeHtml, $id } from "./Utils.js"
 import { currentLang, t }  from "./I18n.js"
-import { showToast }       from "./Ui.js"
-import { createFocusTrap }  from "./Ui.js"
+import {
+  showToast,
+  openModal,
+  closeModal,
+  createFocusTrap,
+  prepareModal,
+} from "./Ui.js"
 
 // ─── DOM Elements ─────────────────────────────────────────────────────────────
 
@@ -29,6 +34,7 @@ const getEl = {
 }
 
 let focusTrap = null
+let initialized = false
 
 // ─── Open / Close ─────────────────────────────────────────────────────────────
 
@@ -41,14 +47,9 @@ export function openTailorModal() {
   if (!focusTrap) focusTrap = createFocusTrap(modal)
   focusTrap.activate()
 
-  modal.classList.remove("hidden")
-  overlay.classList.remove("hidden")
-  document.body.style.overflow = "hidden"
-
   // Apply translations
   applyTailorTranslations()
-
-  requestAnimationFrame(() => getEl.jobDesc()?.focus())
+  openModal(modal, overlay, getEl.jobDesc(), null)
 }
 
 export function closeTailorModal() {
@@ -56,10 +57,7 @@ export function closeTailorModal() {
   const overlay = getEl.overlay()
 
   focusTrap?.deactivate()
-  modal?.classList.add("hidden")
-  overlay?.classList.add("hidden")
-  document.body.style.overflow = ""
-  getEl.openBtn()?.focus()
+  closeModal(modal, overlay, getEl.openBtn(), null)
 }
 
 function applyTailorTranslations() {
@@ -226,11 +224,12 @@ function renderTailorResult(data, onApply) {
 
   // Wire apply buttons
   result.querySelectorAll("[data-tailor-apply]").forEach(btn => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const field = btn.dataset.tailorApply
       const value = btn.dataset.tailorValue
       if (field && value && onApply) {
-        onApply(field, value)
+        const applied = await onApply(field, value)
+        if (!applied) return
         btn.textContent = tr.tailorApplied
         btn.classList.add("tailor-apply-btn--applied")
         showToast(tr.tailorToastSuccess, "success")
@@ -269,6 +268,10 @@ function buildSuggestion(title, field, current, suggested, onApply, tr) {
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
 export function initJobTailor() {
+  if (initialized) return
+  initialized = true
+
+  prepareModal(getEl.modal())
   getEl.openBtn()?.addEventListener("click",  openTailorModal)
   getEl.closeBtn()?.addEventListener("click", closeTailorModal)
   getEl.overlay()?.addEventListener("click",  closeTailorModal)

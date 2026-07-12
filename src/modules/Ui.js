@@ -6,12 +6,13 @@
 
 "use strict"
 
-import { $id, $qs } from "./Utils.js"
+import { $id } from "./Utils.js"
 import { t }        from "./I18n.js"
 
 // ─── Toast System ─────────────────────────────────────────────────────────────
 
 let toastContainer
+let activeConfirmCleanup = null
 
 function getToastContainer() {
   if (!toastContainer) toastContainer = $id("toastContainer")
@@ -61,9 +62,12 @@ export function showToast(message, type = "success", duration = 3200) {
  */
 export function showConfirm({ title, body, confirmLabel, cancelLabel, variant = "danger" }) {
   return new Promise(resolve => {
-    // Remove any existing confirm dialog
-    $id("confirmDialog")?.remove()
-    $id("confirmOverlay")?.remove()
+    // Resolve and clean up an existing confirmation before opening another one.
+    activeConfirmCleanup?.(false)
+
+    const returnFocusTarget = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
 
     const overlay = document.createElement("div")
     overlay.id = "confirmOverlay"
@@ -89,45 +93,204 @@ export function showConfirm({ title, body, confirmLabel, cancelLabel, variant = 
     document.body.appendChild(overlay)
     document.body.appendChild(dialog)
 
-    // Trap focus
     const okBtn     = $id("confirmOkBtn")
     const cancelBtn = $id("confirmCancelBtn")
+    const focusTrap = createFocusTrap(dialog)
+    let settled = false
 
     function onKey(e) {
-      if (e.key === "Escape") cleanup(false)
+      if (e.key !== "Escape") return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      cleanup(false)
     }
 
     const cleanup = (result) => {
-      document.removeEventListener("keydown", onKey)
+      if (settled) return
+      settled = true
+      activeConfirmCleanup = null
+      document.removeEventListener("keydown", onKey, true)
+      focusTrap.deactivate()
+      closeModal(dialog, overlay, returnFocusTarget)
       overlay.remove()
       dialog.remove()
       resolve(result)
     }
 
+    activeConfirmCleanup = cleanup
+
     okBtn.addEventListener("click",     () => cleanup(true))
     cancelBtn.addEventListener("click", () => cleanup(false))
     overlay.addEventListener("click",   () => cleanup(false))
-    document.addEventListener("keydown", onKey)
+    document.addEventListener("keydown", onKey, true)
 
     // Focus the cancel button by default (safer UX for destructive actions)
-    requestAnimationFrame(() => cancelBtn.focus())
+    focusTrap.activate()
+    openModal(dialog, overlay, cancelBtn)
   })
 }
 
 // ─── Modal Helpers ────────────────────────────────────────────────────────────
+
+const modalStack = []
+const modalOpeners = new WeakMap()
+const isolationSnapshot = new Map()
+
+let bodyLockDepth = 0
+let bodyOverflowBeforeLock = ""
+let restoringIsolation = false
+
+function safeFocus(element) {
+  if (!(element instanceof HTMLElement) || !element.isConnected) return false
+  if (element.closest("[inert], [aria-hidden='true']")) return false
+  try {
+    element.focus({ preventScroll: true })
+    return document.activeElement === element
+  } catch {
+    element.focus()
+    return document.activeElement === element
+  }
+}
+
+function readIsolationState(element) {
+  return {
+    inert: Boolean(element.inert),
+    hasInertAttribute: element.hasAttribute("inert"),
+    ariaHidden: element.getAttribute("aria-hidden"),
+  }
+}
+
+function applyIsolationState(element, state) {
+  element.inert = state.inert
+  if (state.hasInertAttribute) element.setAttribute("inert", "")
+  else element.removeAttribute("inert")
+
+  if (state.ariaHidden === null) element.removeAttribute("aria-hidden")
+  else element.setAttribute("aria-hidden", state.ariaHidden)
+}
+
+function setRawModalState(element, isOpen) {
+  if (!(element instanceof HTMLElement)) return
+  element.inert = !isOpen
+  if (isOpen) element.removeAttribute("inert")
+  else element.setAttribute("inert", "")
+  element.setAttribute("aria-hidden", String(!isOpen))
+}
+
+function setModalState(element, isOpen) {
+  setRawModalState(element, isOpen)
+
+  // A modal can be initialized while another modal has isolated the page.
+  // Keep the stored baseline in sync so closing the outer modal cannot undo it.
+  if (!restoringIsolation && isolationSnapshot.has(element)) {
+    isolationSnapshot.set(element, readIsolationState(element))
+  }
+}
+
+/**
+ * Marks a modal/panel as closed before its first use.
+ * This is especially important for off-canvas panels that remain display:block.
+ * @param {HTMLElement|null} panelEl
+ */
+export function prepareModal(panelEl) {
+  if (panelEl) setModalState(panelEl, false)
+}
+
+function restoreIsolatedElements(clear = false) {
+  restoringIsolation = true
+  isolationSnapshot.forEach((state, element) => {
+    if (element.isConnected) applyIsolationState(element, state)
+  })
+  restoringIsolation = false
+  if (clear) isolationSnapshot.clear()
+}
+
+function refreshPageIsolation() {
+  restoreIsolatedElements(false)
+
+  const active = modalStack.at(-1)
+  if (!active) {
+    isolationSnapshot.clear()
+    return
+  }
+
+  Array.from(document.body.children).forEach(child => {
+    if (!(child instanceof HTMLElement)) return
+
+    const containsPanel = child === active.panel || child.contains(active.panel)
+    const containsOverlay = active.overlay && (child === active.overlay || child.contains(active.overlay))
+    const isLiveRegion = child.matches("[aria-live], #toastContainer")
+    if (containsPanel || containsOverlay || isLiveRegion) return
+
+    if (!isolationSnapshot.has(child)) {
+      isolationSnapshot.set(child, readIsolationState(child))
+    }
+    setRawModalState(child, false)
+  })
+
+  // Restoring a snapshot may restore an old closed state for a nested modal.
+  // The top-most modal must always remain exposed and interactive.
+  setRawModalState(active.panel, true)
+}
+
+function lockBodyScroll() {
+  if (bodyLockDepth === 0) {
+    bodyOverflowBeforeLock = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+  }
+  bodyLockDepth += 1
+}
+
+function unlockBodyScroll() {
+  if (bodyLockDepth === 0) return
+  bodyLockDepth -= 1
+  if (bodyLockDepth === 0) {
+    document.body.style.overflow = bodyOverflowBeforeLock
+    bodyOverflowBeforeLock = ""
+  }
+}
+
+function registerModal(panel, overlay) {
+  if (modalStack.some(entry => entry.panel === panel)) return false
+  modalStack.push({ panel, overlay })
+  lockBodyScroll()
+  refreshPageIsolation()
+  return true
+}
+
+function unregisterModal(panel) {
+  const index = modalStack.findIndex(entry => entry.panel === panel)
+  if (index === -1) return false
+  modalStack.splice(index, 1)
+  unlockBodyScroll()
+  refreshPageIsolation()
+  return true
+}
 
 /**
  * Opens a modal panel or dialog by adding CSS classes and managing body scroll + focus.
  * @param {HTMLElement} panelEl — the panel/modal element
  * @param {HTMLElement} overlayEl
  * @param {HTMLElement} [focusTarget] — element to focus on open
- * @param {"open"|"visible"} [openClass]
+ * @param {"open"|"visible"|null} [openClass] — null uses the shared .hidden pattern
  */
 export function openModal(panelEl, overlayEl, focusTarget, openClass = "open") {
-  panelEl.classList.add(openClass)
+  if (!panelEl) return
+
+  const alreadyOpen = modalStack.some(entry => entry.panel === panelEl)
+  if (!alreadyOpen && document.activeElement instanceof HTMLElement) {
+    modalOpeners.set(panelEl, document.activeElement)
+  }
+
+  if (openClass) panelEl.classList.add(openClass)
+  else panelEl.classList.remove("hidden")
   overlayEl?.classList.remove("hidden")
-  document.body.style.overflow = "hidden"
-  requestAnimationFrame(() => (focusTarget ?? panelEl)?.focus())
+  overlayEl?.setAttribute("aria-hidden", "true")
+  setModalState(panelEl, true)
+
+  const target = focusTarget ?? getFocusableElements(panelEl)[0] ?? panelEl
+  safeFocus(target)
+  registerModal(panelEl, overlayEl)
 }
 
 /**
@@ -135,18 +298,35 @@ export function openModal(panelEl, overlayEl, focusTarget, openClass = "open") {
  * @param {HTMLElement} panelEl
  * @param {HTMLElement} overlayEl
  * @param {HTMLElement} [returnFocusTarget] — element to return focus to
- * @param {"open"|"visible"} [openClass]
+ * @param {"open"|"visible"|null} [openClass] — null uses the shared .hidden pattern
  */
 export function closeModal(panelEl, overlayEl, returnFocusTarget, openClass = "open") {
-  panelEl.classList.remove(openClass)
+  if (!panelEl) return
+
+  unregisterModal(panelEl)
+  if (openClass) panelEl.classList.remove(openClass)
+  else panelEl.classList.add("hidden")
   overlayEl?.classList.add("hidden")
-  document.body.style.overflow = ""
-  returnFocusTarget?.focus()
+  overlayEl?.setAttribute("aria-hidden", "true")
+  setModalState(panelEl, false)
+
+  const target = returnFocusTarget ?? modalOpeners.get(panelEl)
+  modalOpeners.delete(panelEl)
+  safeFocus(target)
 }
 
 // ─── Focus Trap ───────────────────────────────────────────────────────────────
 
 const FOCUSABLE = 'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+function getFocusableElements(containerEl) {
+  if (!containerEl) return []
+  return Array.from(containerEl.querySelectorAll(FOCUSABLE)).filter(el => {
+    if (!(el instanceof HTMLElement)) return false
+    if (el.closest("[inert], [aria-hidden='true']")) return false
+    return el.getClientRects().length > 0
+  })
+}
 
 /**
  * Creates a keyboard focus trap within a container element.
@@ -155,12 +335,16 @@ const FOCUSABLE = 'button:not([disabled]), [href], input, select, textarea, [tab
  * @returns {{ activate: Function, deactivate: Function }}
  */
 export function createFocusTrap(containerEl) {
+  let active = false
+
   function onKeyDown(e) {
     if (e.key !== "Tab") return
-    const focusable = Array.from(containerEl.querySelectorAll(FOCUSABLE)).filter(
-      el => !el.closest("[hidden]") && el.offsetParent !== null
-    )
-    if (!focusable.length) { e.preventDefault(); return }
+    const focusable = getFocusableElements(containerEl)
+    if (!focusable.length) {
+      e.preventDefault()
+      safeFocus(containerEl)
+      return
+    }
     const first = focusable[0]
     const last  = focusable[focusable.length - 1]
 
@@ -172,8 +356,16 @@ export function createFocusTrap(containerEl) {
   }
 
   return {
-    activate()   { containerEl.addEventListener("keydown", onKeyDown) },
-    deactivate() { containerEl.removeEventListener("keydown", onKeyDown) },
+    activate() {
+      if (active || !containerEl) return
+      active = true
+      containerEl.addEventListener("keydown", onKeyDown)
+    },
+    deactivate() {
+      if (!active || !containerEl) return
+      active = false
+      containerEl.removeEventListener("keydown", onKeyDown)
+    },
   }
 }
 

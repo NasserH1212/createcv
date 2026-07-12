@@ -13,7 +13,7 @@
 
 "use strict"
 
-import { escapeHtml, uid, $all } from "./Utils.js"
+import { uid, $all } from "./Utils.js"
 import { t, currentLang }        from "./I18n.js"
 import { createAiWriteButton }   from "./AiWriter.js"
 
@@ -38,6 +38,23 @@ const containers = {
   languages:      () => document.getElementById("languagesContainer"),
 }
 
+const ADD_BUTTON_BY_TYPE = {
+  education: "addEducationBtn",
+  experience: "addExperienceBtn",
+  project: "addProjectBtn",
+  certification: "addCertificationBtn",
+  language: "addLanguageBtn",
+}
+
+function removeCard(card, type, onUpdate) {
+  const nearbyCard = card.nextElementSibling || card.previousElementSibling
+  card.remove()
+  onUpdate?.()
+  const focusTarget = nearbyCard?.querySelector("input, textarea, select, button")
+    || document.getElementById(ADD_BUTTON_BY_TYPE[type])
+  requestAnimationFrame(() => focusTarget?.focus())
+}
+
 // ─── Internal card builder ────────────────────────────────────────────────────
 
 /**
@@ -51,6 +68,8 @@ function makeCard(type, cardTitle) {
   const card = document.createElement("div")
   card.className  = "item-card"
   card.dataset.type = type
+  card.setAttribute("role", "group")
+  card.setAttribute("aria-label", cardTitle)
 
   const header = document.createElement("div")
   header.className = "item-top"
@@ -150,11 +169,11 @@ export function createEducation(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("education", tr.educationCardTitle)
 
-  const { wrapper: degreeW, input: degreeIn }       = makeField(tr.degreeLabel,     { type:"text", value: data.degree      || "", placeholder:"B.Sc. Computer Science" },    "degree")
-  const { wrapper: uniW,    input: uniIn }           = makeField(tr.universityLabel, { type:"text", value: data.university  || "", placeholder:"King Abdulaziz University" }, "university")
-  const { wrapper: startW,  input: startIn }         = makeField(tr.startLabel,      { type:"text", value: data.start       || "", placeholder:"2020" },                      "start")
-  const { wrapper: endW,    input: endIn }           = makeField(tr.endLabel,        { type:"text", value: data.end         || "", placeholder:"2024" },                      "end")
-  const { wrapper: gpaW,    input: gpaIn }           = makeField(tr.gpaLabel,        { type:"text", value: data.gpa         || "", placeholder:"4.5 / 5.0" },                 "gpa")
+  const { wrapper: degreeW }                         = makeField(tr.degreeLabel,     { type:"text", value: data.degree      || "", placeholder:"B.Sc. Computer Science", maxlength:"150" },    "degree")
+  const { wrapper: uniW }                            = makeField(tr.universityLabel, { type:"text", value: data.university  || "", placeholder:"King Abdulaziz University", maxlength:"150", autocomplete:"organization" }, "university")
+  const { wrapper: startW }                          = makeField(tr.startLabel,      { type:"text", value: data.start       || "", placeholder:"2020", maxlength:"40" },                      "start")
+  const { wrapper: endW,    input: endIn }           = makeField(tr.endLabel,        { type:"text", value: data.end         || "", placeholder:"2024", maxlength:"40" },                      "end")
+  const { wrapper: gpaW }                            = makeField(tr.gpaLabel,        { type:"text", value: data.gpa         || "", placeholder:"4.5 / 5.0", maxlength:"40" },                 "gpa")
 
   const isCurrent = data.current === true || data.end === "Present"
   const currentChk = makeCurrentCheckbox(tr.currentLabel, endIn, isCurrent)
@@ -164,16 +183,14 @@ export function createEducation(data = {}, onUpdate) {
   card.append(topGrid, currentChk, gpaW)
 
   // Remove handler
-  card.querySelector(".remove-btn").addEventListener("click", () => {
-    card.remove()
-    onUpdate?.()
-  })
+  card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "education", onUpdate))
 
   // Change handlers
   card.querySelectorAll("input").forEach(i => i.addEventListener("input", () => onUpdate?.()))
   card.querySelectorAll("input[type='checkbox']").forEach(i => i.addEventListener("change", () => onUpdate?.()))
 
   containers.education()?.appendChild(card)
+  return card
 }
 
 // ─── Experience ───────────────────────────────────────────────────────────────
@@ -182,16 +199,17 @@ export function createExperience(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("experience", tr.experienceCardTitle)
 
-  const { wrapper: titleW,   input: titleIn }   = makeField(tr.jobTitleLabel, { type:"text", value: data.title   || "", placeholder:"Frontend Developer" }, "title")
-  const { wrapper: companyW, input: companyIn } = makeField(tr.companyLabel,  { type:"text", value: data.company || "", placeholder:"Acme Corp" },          "company")
-  const { wrapper: startW,   input: startIn }   = makeField(tr.startLabel,    { type:"text", value: data.start   || "", placeholder:"Jan 2022" },           "start")
-  const { wrapper: endW,     input: endIn }     = makeField(tr.endLabel,      { type:"text", value: data.end     || "", placeholder:"Present" },            "end")
+  const { wrapper: titleW }                    = makeField(tr.jobTitleLabel, { type:"text", value: data.title   || "", placeholder:"Frontend Developer", maxlength:"150", autocomplete:"organization-title" }, "title")
+  const { wrapper: companyW }                  = makeField(tr.companyLabel,  { type:"text", value: data.company || "", placeholder:"Acme Corp", maxlength:"150", autocomplete:"organization" },          "company")
+  const { wrapper: startW }                    = makeField(tr.startLabel,    { type:"text", value: data.start   || "", placeholder:"Jan 2022", maxlength:"40" },           "start")
+  const { wrapper: endW,     input: endIn }     = makeField(tr.endLabel,      { type:"text", value: data.end     || "", placeholder:"Present", maxlength:"40" },            "end")
 
   const { wrapper: descW, input: descIn } = makeField(tr.descLabel, {
     className: "",
     value: data.desc || "",
     placeholder: "• Developed React dashboard for 2M+ users\n• Reduced load time by 40% with code splitting",
     rows: "4",
+    maxlength: "1200",
   }, "desc", "textarea")
 
   const isCurrent  = data.current === true || data.end === "Present"
@@ -204,15 +222,13 @@ export function createExperience(data = {}, onUpdate) {
   topGrid.append(titleW, companyW, startW, endW)
   card.append(topGrid, currentChk, descW, aiWriteEl)
 
-  card.querySelector(".remove-btn").addEventListener("click", () => {
-    card.remove()
-    onUpdate?.()
-  })
+  card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "experience", onUpdate))
 
   card.querySelectorAll("input, textarea").forEach(i => i.addEventListener("input", () => onUpdate?.()))
   card.querySelectorAll("input[type='checkbox']").forEach(i => i.addEventListener("change", () => onUpdate?.()))
 
   containers.experience()?.appendChild(card)
+  return card
 }
 
 // ─── Projects ─────────────────────────────────────────────────────────────────
@@ -222,28 +238,27 @@ export function createProject(data = {}, onUpdate) {
   const card = makeCard("project", tr.projectCardTitle)
 
   const { wrapper: nameW } = makeField(tr.projectNameLabel, {
-    type:"text", value: data.name || "", placeholder:"E-Commerce App"
+    type:"text", value: data.name || "", placeholder:"E-Commerce App", maxlength:"150"
   }, "name")
 
   const { wrapper: urlW } = makeField(tr.projectUrlLabel, {
-    type:"url", value: data.url || "", placeholder:"https://github.com/..."
+    type:"url", value: data.url || "", placeholder:"https://github.com/...", maxlength:"300", inputmode:"url"
   }, "url")
 
   const { wrapper: descW } = makeField(tr.descLabel, {
     value: data.desc || "",
     placeholder: "Built with React, Node.js and MongoDB. Includes auth, cart, and payment.",
     rows: "3",
+    maxlength: "1000",
   }, "desc", "textarea")
 
   card.append(nameW, urlW, descW)
 
-  card.querySelector(".remove-btn").addEventListener("click", () => {
-    card.remove()
-    onUpdate?.()
-  })
+  card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "project", onUpdate))
 
   card.querySelectorAll("input, textarea").forEach(i => i.addEventListener("input", () => onUpdate?.()))
   containers.projects()?.appendChild(card)
+  return card
 }
 
 // ─── Certifications ───────────────────────────────────────────────────────────
@@ -252,21 +267,19 @@ export function createCertification(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("certification", tr.certCardTitle)
 
-  const { wrapper: nameW }   = makeField(tr.certNameLabel, { type:"text", value: data.name   || "", placeholder:"AWS Solutions Architect" }, "name")
-  const { wrapper: issuerW } = makeField(tr.issuerLabel,   { type:"text", value: data.issuer || "", placeholder:"Amazon Web Services" },      "issuer")
-  const { wrapper: dateW }   = makeField(tr.dateLabel,     { type:"text", value: data.date   || "", placeholder:"Mar 2024" },                 "date")
+  const { wrapper: nameW }   = makeField(tr.certNameLabel, { type:"text", value: data.name   || "", placeholder:"AWS Solutions Architect", maxlength:"180" }, "name")
+  const { wrapper: issuerW } = makeField(tr.issuerLabel,   { type:"text", value: data.issuer || "", placeholder:"Amazon Web Services", maxlength:"150" },      "issuer")
+  const { wrapper: dateW }   = makeField(tr.dateLabel,     { type:"text", value: data.date   || "", placeholder:"Mar 2024", maxlength:"40" },                 "date")
 
   const grid = makeGrid()
   grid.append(nameW, issuerW)
   card.append(grid, dateW)
 
-  card.querySelector(".remove-btn").addEventListener("click", () => {
-    card.remove()
-    onUpdate?.()
-  })
+  card.querySelector(".remove-btn").addEventListener("click", () => removeCard(card, "certification", onUpdate))
 
   card.querySelectorAll("input").forEach(i => i.addEventListener("input", () => onUpdate?.()))
   containers.certifications()?.appendChild(card)
+  return card
 }
 
 // ─── Languages ────────────────────────────────────────────────────────────────
@@ -276,6 +289,7 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   const card = document.createElement("div")
   card.className  = "item-card language-item"
   card.dataset.type = "language"
+  card.setAttribute("role", "listitem")
 
   const header   = document.createElement("div")
   header.className = "item-top"
@@ -292,6 +306,7 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   const langId  = `lang-${uid()}`
   const langLbl = document.createElement("label")
   langLbl.htmlFor = langId
+  langLbl.dataset.label = "languageLabel"
   langLbl.textContent = tr.languageLabel
   const langSel = document.createElement("select")
   langSel.id = langId
@@ -309,6 +324,7 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   const levelId  = `level-${uid()}`
   const levelLbl = document.createElement("label")
   levelLbl.htmlFor = levelId
+  levelLbl.dataset.label = "levelLabel"
   levelLbl.textContent = tr.levelLabel
   const levelSel = document.createElement("select")
   levelSel.id = levelId
@@ -335,11 +351,12 @@ export function createLanguageItem(selectedLanguage = "English", selectedLevel =
   grid.append(langField, levelField)
   card.append(header, grid)
 
-  removeBtn.addEventListener("click", () => { card.remove(); onUpdate?.() })
+  removeBtn.addEventListener("click", () => removeCard(card, "language", onUpdate))
   langSel.addEventListener("change",  () => onUpdate?.())
   levelSel.addEventListener("change", () => onUpdate?.())
 
   containers.languages()?.appendChild(card)
+  return card
 }
 
 // ─── Data Collectors ──────────────────────────────────────────────────────────
@@ -411,6 +428,7 @@ export function rebuildDynamicLabels() {
     const type = card.dataset.type
     const titleEl = card.querySelector(".item-top strong")
     if (titleEl && typeToTitle[type]) titleEl.textContent = typeToTitle[type]
+    if (typeToTitle[type] && type !== "language") card.setAttribute("aria-label", typeToTitle[type])
 
     // Update labeled fields
     card.querySelectorAll("[data-label]").forEach(el => {
@@ -421,6 +439,7 @@ export function rebuildDynamicLabels() {
     // Update remove buttons
     card.querySelectorAll(".remove-btn").forEach(btn => {
       btn.textContent = tr.removeLabel
+      btn.setAttribute("aria-label", `${tr.removeLabel} ${typeToTitle[type] || ""}`.trim())
     })
 
     // Update current checkboxes

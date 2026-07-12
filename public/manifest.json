@@ -4,8 +4,8 @@
   "description": "Professional ATS Resume Builder in Arabic and English",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#f4f6fb",
+  "theme_color": "#4f46e5",
   "orientation": "portrait-primary",
   "icons": [
     {

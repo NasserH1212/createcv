@@ -11,17 +11,19 @@
 
 "use strict"
 
-import { $id, $all, debounce }           from "./modules/Utils.js"
-import { i18n, t, currentLang, setLang } from "./modules/I18n.js"
+import { $id, $all, debounce, splitComma } from "./modules/Utils.js"
+import { t, currentLang, setLang }       from "./modules/I18n.js"
 import { showToast, showConfirm, updateATSBar } from "./modules/Ui.js"
 import { saveData, loadData, clearData, createAutosave } from "./modules/Storage.js"
 import { renderFullPreview }             from "./modules/Preview.js"
 import { calculateATSScore }             from "./modules/Ats.js"
 import { exportPDF }                     from "./modules/Pdf.js"
-import { initAIPanel, analyzeResume, optimizeResume, openAIPanel, closeAIPanel } from "./modules/Ai.js"
+import { initAIPanel, analyzeResume, closeAIPanel } from "./modules/Ai.js"
 import { initShare, decodeShareLink }    from "./modules/Share.js"
 import { initJobTailor, tailorResume, closeTailorModal } from "./modules/JobTailor.js"
 import { hasCompletedOnboarding, initOnboarding } from "./modules/Onboarding.js"
+import { getTheme, initTheme }           from "./modules/Theme.js"
+import { initValidation, validateExportReadiness } from "./modules/Validation.js"
 import {
   createEducation, createExperience, createProject, createCertification, createLanguageItem,
   getEducationData, getExperienceData, getProjectsData, getCertificationsData, getLanguagesData,
@@ -49,6 +51,8 @@ const atsBar          = $id("atsBar")
 const atsValue        = $id("atsValue")
 const atsHint         = $id("atsHint")
 const scoreBox        = document.querySelector(".score-box")
+
+let isSharedView = false
 
 // ─── State Collector ──────────────────────────────────────────────────────────
 
@@ -94,13 +98,26 @@ const progressLabel    = $id("progressLabel")
 function calculateProgress(state) {
   const tr = t()
 
+  const isGraduate = state.profileType === "graduate"
+  const careerCheck = isGraduate
+    ? {
+        key: "projects",
+        label: tr.progressProjects,
+        done: (state.projects?.length || 0) > 0 && !!state.projects[0]?.name,
+      }
+    : {
+        key: "experience",
+        label: tr.progressExperience,
+        done: (state.experience?.length || 0) > 0 && !!state.experience[0]?.title,
+      }
+
   const checks = [
     { key: "name",       label: tr.progressName,       done: !!state.name?.trim() },
     { key: "role",       label: tr.progressRole,       done: !!state.role?.trim() },
     { key: "summary",    label: tr.progressSummary,    done: (state.summary?.trim().length || 0) >= 20 },
     { key: "education",  label: tr.progressEducation,  done: (state.education?.length || 0) > 0 && !!state.education[0]?.degree },
-    { key: "experience", label: tr.progressExperience, done: (state.experience?.length || 0) > 0 && !!state.experience[0]?.title },
-    { key: "skills",     label: tr.progressSkills,     done: (state.skills?.trim().split(",").filter(s => s.trim()).length || 0) >= 3 },
+    careerCheck,
+    { key: "skills",     label: tr.progressSkills,     done: splitComma(state.skills ?? "").length >= 3 },
   ]
 
   const doneCount = checks.filter(c => c.done).length
@@ -111,15 +128,15 @@ function calculateProgress(state) {
   if (!checks[0].done || !checks[1].done) hint = tr.progressHintStart
   else if (!checks[2].done) hint = tr.progressHintSummary
   else if (!checks[3].done) hint = tr.progressHintEducation
-  else if (!checks[4].done) hint = tr.progressHintExperience
+  else if (!checks[4].done) hint = isGraduate ? tr.progressHintProjects : tr.progressHintExperience
   else if (!checks[5].done) hint = tr.progressHintSkills
   else if (percent < 100)   hint = tr.progressHintAlmost
 
-  return { percent, checks, hint }
+  return { percent, checks, hint, doneCount }
 }
 
 function updateProgressBar(state) {
-  const { percent, checks, hint } = calculateProgress(state)
+  const { percent, checks, hint, doneCount } = calculateProgress(state)
   const tr = t()
 
   // Update label
@@ -127,7 +144,7 @@ function updateProgressBar(state) {
 
   // Update percentage
   if (progressValue) {
-    progressValue.textContent = `${percent}%`
+    progressValue.textContent = `${doneCount}/${checks.length}`
     progressValue.className = "progress-value" + (
       percent >= 80 ? " progress-value--great" :
       percent >= 50 ? " progress-value--good" :
@@ -176,7 +193,35 @@ const updateAllDebounced = debounce(updateAll, 120)
 // ─── Autosave (decoupled from preview) ───────────────────────────────────────
 // Saves every 5 seconds after last change — not on every keypress.
 
-const scheduleAutosave = createAutosave(getState)
+function updateSaveStatus(status = "saved") {
+  const container = $id("saveStatus")
+  const label = $id("saveStatusText")
+  if (!container || !label) return
+
+  const tr = t()
+  const labels = {
+    saving: tr.saveStatusSaving,
+    saved:  tr.saveStatusSaved,
+    error:  tr.saveStatusError,
+    shared: tr.saveStatusShared,
+  }
+
+  container.dataset.status = status
+  label.textContent = labels[status] ?? labels.saved
+}
+
+const autosave = createAutosave(getState, updateSaveStatus)
+
+function scheduleAutosave() {
+  if (isSharedView) return
+  updateSaveStatus("saving")
+  autosave()
+}
+
+function handleStateMutation() {
+  updateAllDebounced()
+  scheduleAutosave()
+}
 
 // ─── Template ─────────────────────────────────────────────────────────────────
 
@@ -201,17 +246,26 @@ function applyTranslation(lang) {
     "brandSubtitle","heroBadge","heroTitle","heroDescription",
     "heroFeature1","heroFeature2","heroFeature3","heroFeature4","heroFeature5",
     "statTemplates","statFree","statAI",
-    "editorTitle","editorSubtitle","previewTitle","previewSubtitle",
+    "editorEyebrow","editorTitle","editorSubtitle","previewTitle","previewSubtitle",
+    "liveBadgeLabel","privacyLinkLabel","termsLinkLabel",
     "atsLabel","atsHint",
     "sectionPersonal","sectionEducation","sectionExperience","sectionProjects",
     "sectionCertifications","sectionSkillsLanguages",
+    "personalSectionHint","educationSectionHint","experienceSectionHint",
+    "projectsSectionHint","certificationsSectionHint","skillsSectionHint",
+    "educationEmptyTitle","educationEmptyText","experienceEmptyTitle","experienceEmptyText",
+    "projectsEmptyTitle","projectsEmptyText","certificationsEmptyTitle","certificationsEmptyText",
+    "navPersonal","navEducation","navExperience","navProjects","navSkills",
     "labelFullName","labelTargetRole","labelEmail","labelPhone",
     "labelLocation","labelProfileType","labelLinkedin","labelGithub",
     "labelSummary","summaryHint","labelSkills","skillsHint",
     "labelLanguages","languagesHint",
     "cvSummaryHeading","cvEducationHeading","cvExperienceHeading",
     "cvProjectsHeading","cvSkillsHeading","cvCertificationsHeading","cvLanguagesHeading",
-    "aiPanelTitle","aiLoadingText","aiEmptyText",
+    "aiPanelTitle","aiLoadingText","aiEmptyText","aiEmptyDescription",
+    "tailorActionLabel","shareActionLabel","aiActionLabel","exportActionLabel",
+    "sampleMenuLabel","saveMenuLabel","clearMenuLabel",
+    "sharedViewTitle","sharedViewDescription","wizardPrivacyNote",
   ]
 
   staticIds.forEach(id => {
@@ -247,6 +301,51 @@ function applyTranslation(lang) {
     if (el) el.textContent = tr[trKey]
   })
 
+  const templateLabels = [tr.templateClassic, tr.templateExecutive, tr.templateMinimal]
+  Array.from(templateSelect?.options ?? []).forEach((option, index) => {
+    if (templateLabels[index]) option.textContent = templateLabels[index]
+  })
+
+  const profileOptions = inputs.profileType?.options
+  if (profileOptions?.[0]) profileOptions[0].textContent = tr.profileGraduate
+  if (profileOptions?.[1]) profileOptions[1].textContent = tr.profileExperienced
+
+  const accessibleLabels = {
+    tailorBtn: tr.actionTailor,
+    shareBtn: tr.actionShare,
+    pdfBtn: tr.actionExport,
+    aiBtn: tr.actionAI,
+    themeToggle: tr.actionTheme,
+    moreMenuBtn: tr.actionMore,
+    mobilePreviewClose: tr.previewClose,
+  }
+  Object.entries(accessibleLabels).forEach(([id, label]) => {
+    $id(id)?.setAttribute("aria-label", label)
+  })
+
+  const selectorLabels = {
+    ".topbar-actions": tr.resumeToolsLabel,
+    ".lang-switch": tr.languageSelectionLabel,
+    ".editor-panel": tr.editorRegionLabel,
+    ".quality-overview": tr.qualityOverviewLabel,
+    "#progressChecklist": tr.essentialsLabel,
+    ".section-nav": tr.sectionsNavLabel,
+    ".preview-panel": tr.previewRegionLabel,
+    "#resumePreview": tr.resumeDocumentLabel,
+    "#cvContact": tr.contactInfoLabel,
+    "#languagesContainer": tr.languagesListLabel,
+    ".footer-links": tr.footerLinksLabel,
+  }
+  Object.entries(selectorLabels).forEach(([selector, label]) => {
+    document.querySelector(selector)?.setAttribute("aria-label", label)
+  })
+
+  templateSelect?.setAttribute("aria-label", tr.templateSelectLabel)
+  $id("aiCloseBtn")?.setAttribute("aria-label", tr.closeAiLabel)
+  $id("tailorCloseBtn")?.setAttribute("aria-label", tr.closeTailorLabel)
+  $id("shareCloseBtn")?.setAttribute("aria-label", tr.closeShareLabel)
+  if ($id("mobilePreviewClose")) $id("mobilePreviewClose").textContent = tr.previewClose
+
   // Direction & lang attribute
   document.documentElement.lang = lang
   document.documentElement.dir  = lang === "ar" ? "rtl" : "ltr"
@@ -260,6 +359,22 @@ function applyTranslation(lang) {
 
   // Rebuild dynamic card labels
   rebuildDynamicLabels()
+  updateThemeControl()
+  const mobilePreviewLabel = $id("mobilePreviewLabel")
+  if (mobilePreviewLabel) {
+    mobilePreviewLabel.textContent = mobilePreviewVisible ? tr.previewToggleHide : tr.previewToggleShow
+  }
+  updateSaveStatus($id("saveStatus")?.dataset.status || "saved")
+}
+
+function updateThemeControl() {
+  const theme = getTheme()
+  const tr = t()
+  const toggle = $id("themeToggle")
+  const label = $id("themeLabel")
+  if (label) label.textContent = theme === "dark" ? tr.themeLight : tr.themeDark
+  toggle?.setAttribute("aria-pressed", String(theme === "light"))
+  toggle?.setAttribute("title", theme === "dark" ? tr.themeLight : tr.themeDark)
 }
 
 // ─── Data Load/Restore ────────────────────────────────────────────────────────
@@ -268,7 +383,7 @@ function applyTranslation(lang) {
  * Restores state from a saved data object (localStorage or share link).
  * @param {object} data
  */
-function restoreState(data) {
+function restoreState(data, onCardChange = handleStateMutation) {
   // Normalize share link compressed keys to full keys
   const norm = {
     name:     data.name     ?? data.n  ?? "",
@@ -298,40 +413,45 @@ function restoreState(data) {
   if (norm.lang) applyTranslation(norm.lang)
 
   // Education (full key or share-link compressed key)
-  const eduData  = data.education      ?? data.edu  ?? []
-  const expData  = data.experience     ?? data.exp  ?? []
-  const projData = data.projects       ?? data.proj ?? []
-  const certData = data.certifications ?? data.cert ?? []
-  const langData = data.languages      ?? data.langs ?? data.languagesData ?? []
+  const asArray = value => Array.isArray(value) ? value.slice(0, 20) : []
+  const eduData  = asArray(data.education      ?? data.edu)
+  const expData  = asArray(data.experience     ?? data.exp)
+  const projData = asArray(data.projects       ?? data.proj)
+  const certData = asArray(data.certifications ?? data.cert)
+  const langData = asArray(data.languages      ?? data.langs ?? data.languagesData)
 
-  if (eduData.length)  eduData.forEach(item  => createEducation(item, updateAllDebounced))
-  if (expData.length)  expData.forEach(item  => createExperience(item, updateAllDebounced))
-  if (projData.length) projData.forEach(item => createProject(item, updateAllDebounced))
-  if (certData.length) certData.forEach(item => createCertification(item, updateAllDebounced))
-  if (langData.length) langData.forEach(l    => createLanguageItem(l.language, l.level, updateAllDebounced))
+  eduData.forEach(item  => createEducation(item, onCardChange))
+  expData.forEach(item  => createExperience(item, onCardChange))
+  projData.forEach(item => createProject(item, onCardChange))
+  certData.forEach(item => createCertification(item, onCardChange))
+  langData.forEach(l    => createLanguageItem(l.language, l.level, onCardChange))
 }
 
 // ─── Mobile Preview Toggle ────────────────────────────────────────────────────
 
+let mobilePreviewVisible = false
+let setMobilePreviewVisibility = () => {}
+
 function initMobilePreviewToggle() {
   const toggleBtn    = $id("mobilePreviewToggle")
+  const label        = $id("mobilePreviewLabel")
+  const closeBtn     = $id("mobilePreviewClose")
   const previewPanel = document.querySelector(".preview-panel")
   if (!toggleBtn || !previewPanel) return
 
-  let previewVisible = false
-  const tr = t()
+  setMobilePreviewVisibility = visible => {
+    mobilePreviewVisible = visible
+    previewPanel.classList.toggle("preview-panel--mobile-visible", visible)
+    document.body.classList.toggle("mobile-preview-open", visible)
+    toggleBtn.setAttribute("aria-expanded", String(visible))
+    previewPanel.setAttribute("aria-modal", String(visible))
+    if (label) label.textContent = visible ? t().previewToggleHide : t().previewToggleShow
+    if (visible) requestAnimationFrame(() => closeBtn?.focus())
+    else toggleBtn.focus()
+  }
 
-  toggleBtn.addEventListener("click", () => {
-    previewVisible = !previewVisible
-    previewPanel.classList.toggle("preview-panel--mobile-visible", previewVisible)
-    toggleBtn.textContent = previewVisible ? tr.previewToggleHide : tr.previewToggleShow
-    toggleBtn.setAttribute("aria-expanded", String(previewVisible))
-
-    if (previewVisible) {
-      // Scroll preview into view smoothly
-      previewPanel.scrollIntoView({ behavior: "smooth", block: "start" })
-    }
-  })
+  toggleBtn.addEventListener("click", () => setMobilePreviewVisibility(!mobilePreviewVisible))
+  closeBtn?.addEventListener("click", () => setMobilePreviewVisibility(false))
 }
 
 // ─── Escape Key Handler ───────────────────────────────────────────────────────
@@ -343,6 +463,7 @@ document.addEventListener("keydown", e => {
   const shareModal  = $id("shareModal")
   const tailorModal = $id("tailorModal")
   // Confirm dialog handles its own Escape key internally — no need to handle it here
+  if (mobilePreviewVisible)                              { setMobilePreviewVisibility(false); return }
   if (aiPanel?.classList.contains("open"))           { closeAIPanel(); return }
   if (!tailorModal?.classList.contains("hidden"))     { closeTailorModal(); return }
   if (!shareModal?.classList.contains("hidden"))      { $id("shareCloseBtn")?.click(); return }
@@ -352,6 +473,12 @@ document.addEventListener("keydown", e => {
 
 async function handleOnboardingAI(data) {
   const { name, role, profileType, lang } = data
+
+  if (!role?.trim()) {
+    handleOnboardingScratch(data)
+    showToast(lang === "ar" ? "أضف المسمى الوظيفي أولاً لاستخدام اقتراحات الذكاء الاصطناعي." : "Add a target role before using AI suggestions.", "info")
+    return
+  }
 
   // Fill basic fields immediately
   if (inputs.name && name) inputs.name.value = name
@@ -378,40 +505,16 @@ async function handleOnboardingAI(data) {
     if (inputs.summary && result.summary) inputs.summary.value = result.summary
     if (inputs.skills && result.skills) inputs.skills.value = result.skills
 
-    const onCardChange = () => { updateAllDebounced(); scheduleAutosave() }
-
-    if (result.experience?.length) {
-      result.experience.forEach(exp => {
-        createExperience({
-          title: exp.title || "",
-          company: exp.company || "",
-          desc: exp.desc || "",
-        }, onCardChange)
-      })
-    }
-
-    if (result.education?.length) {
-      result.education.forEach(edu => {
-        createEducation({
-          degree: edu.degree || "",
-          university: edu.university || "",
-        }, onCardChange)
-      })
-    }
-
-    // Seed default languages
-    createLanguageItem("Arabic",  "Native",       onCardChange)
-    createLanguageItem("English", "Intermediate", onCardChange)
-
+    updateSummaryCounter()
     updateAll()
     scheduleAutosave()
-    showToast(lang === "ar" ? "تم إنشاء سيرتك الأولية! عدّل البيانات حسب رغبتك" : "Your starter resume is ready! Edit the details to match your experience.", "success", 5000)
+    const onboardingMessage = result.mode === "demo"
+      ? (lang === "ar" ? "اقتراح تجريبي: استبدل كل نص بين أقواس بمعلوماتك الموثقة." : "Demo suggestion: replace every bracketed detail with verified information.")
+      : (lang === "ar" ? "تم اقتراح ملخص ومهارات أولية. راجعهما وعدّلهما قبل الاستخدام." : "Starter summary and skills suggested. Review and edit them before use.")
+    showToast(onboardingMessage, result.mode === "demo" ? "info" : "success", 6000)
 
   } catch (err) {
     console.error("[Onboarding AI]", err)
-    // Fallback — just seed languages
-    createLanguageItem("Arabic",  "Native",       () => { updateAllDebounced(); scheduleAutosave() })
-    createLanguageItem("English", "Intermediate", () => { updateAllDebounced(); scheduleAutosave() })
     updateAll()
     showToast(t().toastAnalysisError, "error")
   }
@@ -426,31 +529,195 @@ function handleOnboardingScratch(data) {
 
   applyTranslation(lang)
 
-  // Seed default languages
-  const onCardChange = () => { updateAllDebounced(); scheduleAutosave() }
-  createLanguageItem("Arabic",  "Native",       onCardChange)
-  createLanguageItem("English", "Intermediate", onCardChange)
-
   updateAll()
   scheduleAutosave()
   showToast(lang === "ar" ? "مرحباً! ابدأ بملء بياناتك" : "Welcome! Start filling in your details.", "success")
 }
 
+function clearEditorFields() {
+  Object.values(inputs).forEach(input => {
+    if (input) input.value = ""
+  })
+  if (inputs.profileType) inputs.profileType.value = "experienced"
+  ;["educationContainer", "experienceContainer", "projectsContainer", "certificationsContainer", "languagesContainer"]
+    .forEach(id => {
+      const container = $id(id)
+      if (container) container.innerHTML = ""
+    })
+}
+
+function removeShareParameter() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete("cv")
+  window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`)
+}
+
+function enterSharedView() {
+  isSharedView = true
+  document.body.classList.add("shared-view")
+  $id("sharedViewBanner")?.classList.remove("hidden")
+  updateSaveStatus("shared")
+}
+
+function leaveSharedView() {
+  isSharedView = false
+  document.body.classList.remove("shared-view")
+  $id("sharedViewBanner")?.classList.add("hidden")
+  removeShareParameter()
+  updateSaveStatus("saved")
+}
+
+function initSharedViewActions() {
+  $id("makeCopyBtn")?.addEventListener("click", () => {
+    leaveSharedView()
+    const saved = saveData(getState())
+    updateSaveStatus(saved ? "saved" : "error")
+    showToast(t().toastCopyCreated, saved ? "success" : "error")
+  })
+
+  $id("exitSharedBtn")?.addEventListener("click", () => {
+    leaveSharedView()
+    clearEditorFields()
+    const saved = loadData()
+    if (saved) restoreState(saved, handleStateMutation)
+    updateSummaryCounter()
+    updateAll()
+    showToast(t().toastOwnResumeRestored, "info")
+  })
+}
+
+function hasResumeContent(state) {
+  return Boolean(
+    state.name?.trim() || state.role?.trim() || state.summary?.trim() || state.skills?.trim() ||
+    state.education?.length || state.experience?.length || state.projects?.length ||
+    state.certifications?.length || state.languages?.length
+  )
+}
+
+function addCard(createCard) {
+  const card = createCard()
+  handleStateMutation()
+  requestAnimationFrame(() => card?.querySelector("input, textarea, select")?.focus())
+}
+
+function initSectionNavigation() {
+  $all(".section-nav-btn").forEach(button => {
+    button.addEventListener("click", () => {
+      const target = $id(button.dataset.sectionTarget)
+      if (!target) return
+      $all(".section-nav-btn").forEach(item => item.classList.toggle("active", item === button))
+      target.scrollIntoView({ behavior: "smooth", block: "start" })
+      requestAnimationFrame(() => target.querySelector("input, textarea, select, button")?.focus({ preventScroll: true }))
+    })
+  })
+}
+
+function updateSummaryCounter() {
+  const summary = inputs.summary
+  const counter = $id("summaryCounter")
+  if (!summary || !counter) return
+  counter.textContent = `${summary.value.length} / ${summary.maxLength}`
+}
+
+function initSummaryCounter() {
+  inputs.summary?.addEventListener("input", updateSummaryCounter)
+  updateSummaryCounter()
+}
+
+function initMoreMenu() {
+  const button = $id("moreMenuBtn")
+  const menu = $id("moreMenu")
+  if (!button || !menu) return
+
+  const items = () => $all("[role='menuitem']", menu).filter(item => !item.disabled)
+  const close = (restoreFocus = false) => {
+    menu.classList.add("hidden")
+    button.setAttribute("aria-expanded", "false")
+    if (restoreFocus) button.focus()
+  }
+  const open = () => {
+    menu.classList.remove("hidden")
+    button.setAttribute("aria-expanded", "true")
+  }
+
+  button.addEventListener("click", event => {
+    event.stopPropagation()
+    if (menu.classList.contains("hidden")) open()
+    else close()
+  })
+  button.addEventListener("keydown", event => {
+    if (!["ArrowDown", "Enter", " "].includes(event.key)) return
+    event.preventDefault()
+    open()
+    items()[0]?.focus()
+  })
+  menu.addEventListener("keydown", event => {
+    const menuItems = items()
+    const index = menuItems.indexOf(document.activeElement)
+    if (event.key === "Escape") { event.preventDefault(); close(true); return }
+    if (!menuItems.length || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+    event.preventDefault()
+    const nextIndex = event.key === "Home" ? 0
+      : event.key === "End" ? menuItems.length - 1
+      : event.key === "ArrowDown" ? (index + 1 + menuItems.length) % menuItems.length
+      : (index - 1 + menuItems.length) % menuItems.length
+    menuItems[nextIndex]?.focus()
+  })
+  menu.addEventListener("click", () => close())
+  document.addEventListener("click", event => {
+    if (!menu.contains(event.target) && event.target !== button) close()
+  })
+}
+
+async function applyTailorChange(field, value) {
+  const verified = await showConfirm({
+    title: t().confirmAiApplyTitle,
+    body: t().confirmAiApplyBody,
+    confirmLabel: t().confirmAiApplyYes,
+    cancelLabel: t().confirmClearNo,
+    variant: "primary",
+  })
+  if (!verified) return false
+
+  let target = null
+  if (field === "summary") target = inputs.summary
+  if (field === "skills") target = inputs.skills
+  if (field === "experience") {
+    target = document.querySelector(".item-card[data-type='experience'] [data-field='desc']")
+    if (!target) {
+      showToast(t().tailorAddExperienceFirst, "info")
+      return false
+    }
+  }
+  if (!target) return false
+  target.value = value
+  target.dispatchEvent(new Event("input", { bubbles: true }))
+  handleStateMutation()
+  return true
+}
+
 // ─── Application Bootstrap ────────────────────────────────────────────────────
 
 function init() {
-  // 1. Try loading from a share link first
+  initTheme()
+  initValidation()
+  initSummaryCounter()
+  initSectionNavigation()
+  initMoreMenu()
+  initSharedViewActions()
+  document.addEventListener("createcv:theme", updateThemeControl)
+
+  // Shared links are isolated from the user's saved local resume.
   const shared = decodeShareLink()
   if (shared) {
-    restoreState(shared)
+    restoreState(shared, updateAllDebounced)
+    enterSharedView()
     showToast(t().toastSharedLoaded, "success")
   } else {
-    // 2. Restore from localStorage
     const saved = loadData()
     if (saved) {
-      restoreState(saved)
+      restoreState(saved, handleStateMutation)
     } else if (!hasCompletedOnboarding()) {
-      // 3. First visit — show onboarding wizard
       initOnboarding({
         onComplete(data) {
           if (data.useAI) {
@@ -460,40 +727,28 @@ function init() {
           }
         },
       })
-    } else {
-      // 4. Onboarded before but cleared data — seed defaults
-      createLanguageItem("Arabic",  "Native",       updateAllDebounced)
-      createLanguageItem("English", "Intermediate", updateAllDebounced)
     }
   }
 
-  // 5. Initial render
+  applyTranslation(currentLang)
   updateAll()
+  updateSummaryCounter()
 
-  // 5. Wire static input listeners
   Object.values(inputs).forEach(input => {
-    input?.addEventListener("input", () => {
-      updateAllDebounced()
-      scheduleAutosave()
-    })
+    input?.addEventListener("input", handleStateMutation)
   })
 
-  // 6. Section add buttons
-  // Wrapper that triggers both preview update and autosave on card changes
-  const onCardChange = () => { updateAllDebounced(); scheduleAutosave() }
-  $id("addEducationBtn")?.addEventListener("click",    () => { createEducation({},    onCardChange); onCardChange() })
-  $id("addExperienceBtn")?.addEventListener("click",   () => { createExperience({},   onCardChange); onCardChange() })
-  $id("addProjectBtn")?.addEventListener("click",      () => { createProject({},      onCardChange); onCardChange() })
-  $id("addCertificationBtn")?.addEventListener("click",() => { createCertification({},onCardChange); onCardChange() })
-  $id("addLanguageBtn")?.addEventListener("click",     () => { createLanguageItem(undefined, undefined, onCardChange); onCardChange() })
+  $id("addEducationBtn")?.addEventListener("click", () => addCard(() => createEducation({}, handleStateMutation)))
+  $id("addExperienceBtn")?.addEventListener("click", () => addCard(() => createExperience({}, handleStateMutation)))
+  $id("addProjectBtn")?.addEventListener("click", () => addCard(() => createProject({}, handleStateMutation)))
+  $id("addCertificationBtn")?.addEventListener("click", () => addCard(() => createCertification({}, handleStateMutation)))
+  $id("addLanguageBtn")?.addEventListener("click", () => addCard(() => createLanguageItem(undefined, undefined, handleStateMutation)))
 
-  // 7. Template switcher
   templateSelect?.addEventListener("change", () => {
     applyTemplate(templateSelect.value)
     scheduleAutosave()
   })
 
-  // 8. Language buttons
   $all(".lang-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       applyTranslation(btn.dataset.lang)
@@ -502,10 +757,11 @@ function init() {
     })
   })
 
-  // 9. Action buttons
   $id("saveBtn")?.addEventListener("click", () => {
-    saveData(getState())
-    showToast(t().toastSaved, "success")
+    if (isSharedView) return
+    const saved = saveData(getState())
+    updateSaveStatus(saved ? "saved" : "error")
+    showToast(saved ? t().toastSaved : t().saveStatusError, saved ? "success" : "error")
   })
 
   $id("clearBtn")?.addEventListener("click", async () => {
@@ -518,27 +774,32 @@ function init() {
       variant:      "danger",
     })
     if (confirmed) {
+      autosave.cancel?.()
       clearData()
-      // Programmatic reset — no location.reload()
-      Object.values(inputs).forEach(input => {
-        if (input) input.value = ""
-      })
-      if (inputs.profileType) inputs.profileType.value = "experienced"
+      clearEditorFields()
       if (templateSelect) {
         templateSelect.value = "classic"
         applyTemplate("classic")
       }
-      // Clear all dynamic card containers
-      ;["educationContainer","experienceContainer","projectsContainer",
-        "certificationsContainer","languagesContainer"
-      ].forEach(id => { const el = $id(id); if (el) el.innerHTML = "" })
       updateAll()
+      updateSummaryCounter()
+      updateSaveStatus("saved")
       showToast(tr.toastCleared, "info")
     }
   })
 
-  $id("sampleBtn")?.addEventListener("click", () => {
-    // Set simple fields
+  $id("sampleBtn")?.addEventListener("click", async () => {
+    if (hasResumeContent(getState())) {
+      const confirmed = await showConfirm({
+        title: t().confirmSampleTitle,
+        body: t().confirmSampleBody,
+        confirmLabel: t().confirmSampleYes,
+        cancelLabel: t().confirmClearNo,
+        variant: "primary",
+      })
+      if (!confirmed) return
+    }
+
     if (inputs.name)     inputs.name.value     = "Nasser Al-Tamimi"
     if (inputs.role)     inputs.role.value     = "Full-Stack Software Engineer"
     if (inputs.email)    inputs.email.value    = "nasser@example.com"
@@ -550,14 +811,26 @@ function init() {
     if (inputs.skills)   inputs.skills.value   = "JavaScript, TypeScript, React, Next.js, Node.js, Express, Python, PostgreSQL, MongoDB, Docker, AWS, Git, REST APIs, GraphQL"
     if (inputs.profileType) inputs.profileType.value = "experienced"
 
-    loadSampleCards(updateAllDebounced)
+    loadSampleCards(handleStateMutation)
     updateAll()
+    updateSummaryCounter()
+    scheduleAutosave()
     showToast(t().toastSampleLoaded, "info")
   })
 
-  // 10. PDF export
   $id("pdfBtn")?.addEventListener("click", async () => {
     const tr = t()
+    const readiness = validateExportReadiness(getState())
+    if (!readiness.valid) {
+      showToast(readiness.message, "error", 5000)
+      readiness.focusTarget?.scrollIntoView({ behavior: "smooth", block: "center" })
+      requestAnimationFrame(() => readiness.focusTarget?.focus())
+      return
+    }
+
+    const button = $id("pdfBtn")
+    button?.setAttribute("aria-busy", "true")
+    if (button) button.disabled = true
     showToast(tr.toastPdf, "info", 4000)
     try {
       const filename = `CreateCV-${inputs.name?.value || "Resume"}.pdf`
@@ -565,12 +838,13 @@ function init() {
       showToast(tr.toastPdfSuccess, "success")
     } catch (err) {
       console.error("[PDF]", err)
-      const msg = err.message?.includes("load") ? tr.toastPdfLibError : tr.toastPdfError
-      showToast(msg, "error")
+      showToast(tr.toastPdfError, "error")
+    } finally {
+      button?.removeAttribute("aria-busy")
+      if (button) button.disabled = false
     }
   })
 
-  // 11. AI panel
   initAIPanel()
 
   // Wire up the re-analyze event from ai.js result panel
@@ -580,14 +854,12 @@ function init() {
   $id("aiAnalyzeBtn")?.addEventListener("click", () => {
     analyzeResume(getState())
   })
-  $id("aiOptimizeBtn")?.addEventListener("click", () => {
-    optimizeResume(getState())
+  initJobTailor()
+  $id("tailorAnalyzeBtn")?.addEventListener("click", () => {
+    tailorResume(getState(), applyTailorChange)
   })
 
-  // 12. Share feature
   initShare(getState)
-
-  // 13. Mobile preview toggle
   initMobilePreviewToggle()
 }
 

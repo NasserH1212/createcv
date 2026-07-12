@@ -11,7 +11,7 @@
 import { escapeHtml, $id }      from "./Utils.js"
 import { currentLang, t }       from "./I18n.js"
 import { showToast }            from "./Ui.js"
-import { openModal, closeModal, createFocusTrap } from "./Ui.js"
+import { openModal, closeModal, createFocusTrap, prepareModal } from "./Ui.js"
 
 // ─── DOM Elements ─────────────────────────────────────────────────────────────
 
@@ -30,6 +30,7 @@ const getEl = {
 }
 
 let focusTrap = null
+let initialized = false
 
 // ─── Panel Open / Close ───────────────────────────────────────────────────────
 
@@ -37,6 +38,8 @@ export function openAIPanel() {
   const panel   = getEl.panel()
   const overlay = getEl.overlay()
   const closeBtn = getEl.closeBtn()
+
+  if (!panel) return
 
   if (!focusTrap) focusTrap = createFocusTrap(panel)
   focusTrap.activate()
@@ -110,6 +113,7 @@ function renderAIResult(result) {
 
   const isAr = currentLang === "ar"
   const score = result.overallScore ?? 0
+  const isDemo = result.mode === "demo"
 
   // Build score color based on value
   let scoreClass = "ai-score-circle--poor"
@@ -147,6 +151,13 @@ function renderAIResult(result) {
   }
 
   resultEl.innerHTML = `
+    ${isDemo ? `
+    <div class="ai-demo-notice" role="note">
+      <strong>${isAr ? "وضع تجريبي" : "Demo mode"}</strong>
+      <span>${isAr ? "هذه ملاحظات نموذجية وليست تحليلاً فعلياً لسيرتك. أضف مفتاح API لتفعيل التحليل." : "This is sample feedback, not a live analysis of your resume. Add the API key to enable analysis."}</span>
+    </div>` : ""}
+
+    ${isDemo ? "" : `
     <div class="ai-score-display">
       <div class="ai-score-circle ${scoreClass}" aria-label="Score: ${score}%">
         ${score}%
@@ -155,7 +166,7 @@ function renderAIResult(result) {
         <strong>${isAr ? "النقاط الإجمالية" : "Overall Score"}</strong>
         <span>${escapeHtml(result.scoreComment || "")}</span>
       </div>
-    </div>
+    </div>`}
 
     ${result.rewrites?.length ? `
     <div class="ai-section">
@@ -419,6 +430,10 @@ function renderOptimizeResult(data) {
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
 export function initAIPanel() {
+  if (initialized) return
+  initialized = true
+
+  prepareModal(getEl.panel())
   getEl.openBtn()?.addEventListener("click",  openAIPanel)
   getEl.closeBtn()?.addEventListener("click", closeAIPanel)
   getEl.overlay()?.addEventListener("click",  closeAIPanel)

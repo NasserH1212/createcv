@@ -1,5 +1,7 @@
 "use strict"
 
+require("dotenv").config({ quiet: true })
+
 /**
  * CreateCV — Production Server
  * Security-hardened Express server with rate limiting, helmet, strict CORS,
@@ -14,6 +16,36 @@ const path       = require("path")
 
 const app  = express()
 const PORT = process.env.PORT || 3001
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514"
+const parsedAiTimeout = Number(process.env.AI_TIMEOUT_MS || 30000)
+const AI_TIMEOUT_MS = Number.isFinite(parsedAiTimeout)
+  ? Math.min(60000, Math.max(5000, parsedAiTimeout))
+  : 30000
+
+async function requestAnthropic(apiKey, prompt, maxTokens) {
+  return fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    body: JSON.stringify({
+      model: ANTHROPIC_MODEL,
+      max_tokens: maxTokens,
+      messages: [{ role: "user", content: prompt }],
+    }),
+  })
+}
+
+function sendAiRouteError(res, err, label) {
+  console.error(`[${label}] Request failed:`, err?.message || err)
+  const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError"
+  return res.status(timedOut ? 504 : 500).json({
+    error: timedOut ? "AI provider request timed out." : "Internal server error.",
+  })
+}
 
 // Trust the first proxy (Render, Vercel, etc.) for correct IP and protocol
 app.set("trust proxy", 1)
@@ -47,23 +79,24 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:  ["'self'"],
-      scriptSrc:   ["'self'", "https://cdnjs.cloudflare.com", "https://www.googletagmanager.com", "'unsafe-inline'"],
+      scriptSrc:   ["'self'", "'unsafe-inline'"],
       styleSrc:    ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc:     ["'self'", "https://fonts.gstatic.com"],
-      connectSrc:  ["'self'", "https://cdnjs.cloudflare.com", "https://www.google-analytics.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googletagmanager.com"],
-      imgSrc:      ["'self'", "data:", "blob:", "https://www.googletagmanager.com"],
+      connectSrc:  ["'self'"],
+      imgSrc:      ["'self'", "data:", "blob:"],
       frameSrc:    ["'none'"],
       objectSrc:   ["'none'"],
     },
   },
-  crossOriginEmbedderPolicy: false, // required for html2pdf canvas
+  crossOriginEmbedderPolicy: false,
 }))
 
 // ─── Body Parser ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: "64kb" })) // tightened from 512kb
 
-// ─── Global Rate Limiter (all routes) ────────────────────────────────────────
-app.use(rateLimit({
+// ─── API Rate Limiter ─────────────────────────────────────────────────────────
+// Static CSS/JS requests should never consume an API quota.
+app.use("/api", rateLimit({
   windowMs: 60 * 1000,  // 1 minute
   max: 60,              // 60 requests per IP per minute (generous for static assets)
   standardHeaders: true,
@@ -202,13 +235,7 @@ function buildPrompt(data, lang) {
   const isAr = lang === "ar"
 
   const dataStr = JSON.stringify({
-    name:        data.name,
     role:        data.role,
-    email:       data.email,
-    phone:       data.phone,
-    location:    data.location,
-    linkedin:    data.linkedin,
-    github:      data.github,
     summary:     data.summary,
     skills:      data.skills,
     profileType: data.profileType,
@@ -228,9 +255,9 @@ ${dataStr}
 التعليمات:
 - في "improvements": لا تقل أشياء عامة مثل "يمكن تحسينه". اقتبس النص الضعيف واشرح المشكلة بالتحديد.
 - في "suggestions": قدم نصوصاً محددة جاهزة للنسخ (مثل ملخص أفضل، نقاط خبرة أقوى).
-- في "rewrites": ابحث عن النصوص الضعيفة من السيرة (الملخص، نقاط الخبرة، وصف المشاريع) وأعد كتابتها بأسلوب احترافي متوافق مع ATS باستخدام أفعال إنجاز وأرقام. كل إعادة كتابة يجب أن تحتوي على "original" (النص الأصلي) و"improved" (النسخة المحسنة).
+- في "rewrites": أعد كتابة النص الموجود فقط، ولا تضف خبرة أو أرقاماً أو نتائج غير مذكورة في بيانات المستخدم. إذا كانت المقاييس ناقصة، اقترح على المستخدم إضافة رقم موثّق دون اختلاق قيمة.
 - استخدم أفعال إنجاز قوية: قاد، طوّر، صمّم، حسّن، نفّذ، قلّل، زاد، أنشأ.
-- أضف أرقاماً ومقاييس حيث يكون ذلك منطقياً.
+- لا تخترع أصحاب عمل أو مؤهلات أو أدوات أو مسؤوليات أو مقاييس.
 
 أرجع JSON فقط بالشكل التالي، بدون أي نص إضافي:
 {"overallScore":<0-100>,"scoreComment":"<تعليق>","strengths":["<قوة>"],"improvements":["<مشكلة محددة مع اقتباس النص>"],"atsIssues":["<مشكلة ATS>"],"suggestions":["<اقتراح محدد وعملي>"],"rewrites":[{"original":"<النص الضعيف من السيرة>","improved":"<النسخة المحسنة المتوافقة مع ATS>"}]}`
@@ -244,9 +271,9 @@ ${dataStr}
 Instructions:
 - In "improvements": do NOT say vague things like "could be improved". Instead, quote the weak text and explain exactly what's wrong.
 - In "suggestions": give specific, copy-ready text the user can paste (e.g. a better summary, better bullet point).
-- In "rewrites": find weak lines from the resume (summary, experience bullets, project descriptions) and rewrite them into strong, ATS-friendly versions using action verbs and quantified achievements. Each rewrite must have "original" (the actual text from the resume) and "improved" (your rewritten version).
+- In "rewrites": rewrite only facts already present in the resume. Never add experience, responsibilities, tools, results, employers, education, or numbers that the user did not provide. If a metric is missing, suggest adding a verified metric without inventing a value.
 - Use strong action verbs: Led, Developed, Engineered, Optimized, Implemented, Delivered, Reduced, Increased, Streamlined, Architected.
-- Add metrics/numbers where reasonable (e.g. "reducing load time by 40%", "serving 10K+ users").
+- Preserve the factual meaning of every original line.
 - Keep rewrites concise and professional — one line each, ready to paste into a resume.
 
 Return ONLY a JSON object — no extra text, no markdown fences:
@@ -265,6 +292,8 @@ function normalizeResult(data) {
           .slice(0, 8)
       : []
   return {
+    mode:          data?.mode === "demo" ? "demo" : "live",
+    fallbackReason:sanitizeString(String(data?.fallbackReason || ""), 100),
     overallScore: Math.min(100, Math.max(0, Number(data?.overallScore) || 0)),
     scoreComment: sanitizeString(String(data?.scoreComment || ""), 300),
     strengths:    toArray(data?.strengths),
@@ -280,6 +309,8 @@ function normalizeResult(data) {
 function getStubResult(lang) {
   const isAr = lang === "ar"
   return normalizeResult({
+    mode: "demo",
+    fallbackReason: "api_key_missing_or_provider_unavailable",
     overallScore: 72,
     scoreComment: isAr
       ? "تحليل تجريبي — أضف ANTHROPIC_API_KEY في .env لتفعيل التحليل الحقيقي."
@@ -299,20 +330,7 @@ function getStubResult(lang) {
       isAr ? "خصص السيرة لكل وظيفة بشكل منفصل" : "Tailor your resume for each job application",
       isAr ? "استخدم أفعال إنجاز قوية في بداية كل نقطة" : "Start each bullet with a strong action verb",
     ],
-    rewrites: [
-      {
-        original: isAr ? "عملت على تطوير مواقع الويب" : "Worked on developing websites",
-        improved: isAr
-          ? "طوّر وأطلق 3 مواقع ويب متجاوبة باستخدام React و Node.js، مما زاد تفاعل المستخدمين بنسبة 45%"
-          : "Developed and launched 3 responsive web applications using React and Node.js, increasing user engagement by 45%",
-      },
-      {
-        original: isAr ? "مسؤول عن إدارة الفريق" : "Responsible for managing the team",
-        improved: isAr
-          ? "قاد فريقاً من 5 مطورين باستخدام منهجية Agile، وسلّم المشاريع قبل الموعد بأسبوعين"
-          : "Led a cross-functional team of 5 developers using Agile methodology, delivering projects 2 weeks ahead of schedule",
-      },
-    ],
+    rewrites: [],
   })
 }
 
@@ -348,19 +366,7 @@ app.post("/api/analyze-resume", aiLimiter, async (req, res) => {
     // Build prompt server-side — client cannot influence this
     const prompt = buildPrompt(sanitized, safeLang)
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 1500,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    })
+    const response = await requestAnthropic(apiKey, prompt, 1500)
 
     if (!response.ok) {
       const errText = await response.text()
@@ -383,8 +389,7 @@ app.post("/api/analyze-resume", aiLimiter, async (req, res) => {
     return res.json(normalizeResult(parsed))
 
   } catch (err) {
-    console.error("[AI] Unhandled error:", err)
-    return res.status(500).json({ error: "Internal server error. Please try again." })
+    return sendAiRouteError(res, err, "AI")
   }
 })
 
@@ -426,7 +431,8 @@ ${context}
 
 القواعد:
 - ابدأ كل نقطة بفعل إنجاز قوي
-- أضف أرقام وإحصائيات واقعية حيث أمكن
+- استخدم فقط الحقائق والإنجازات والسنوات التي قدّمها المستخدم
+- لا تخترع أرقاماً أو مسؤوليات أو أدوات أو نتائج. عند نقص المعلومات استخدم عبارة بين أقواس مربعة ليكملها المستخدم
 - اجعل النقاط متوافقة مع أنظمة ATS
 - كل نقطة سطر واحد فقط
 - أرجع JSON فقط بالشكل: {"bullets":["نقطة 1","نقطة 2","نقطة 3"]}`
@@ -441,7 +447,8 @@ Write 3-4 achievement bullet points for a resume.
 
 Rules:
 - Start each bullet with a strong action verb (Led, Developed, Increased, etc.)
-- Include realistic metrics and numbers where possible
+- Use only facts, achievements, and years explicitly supplied by the user
+- Never invent metrics, responsibilities, tools, or outcomes. Use a clear [verified detail] placeholder when information is missing
 - Make bullets ATS-friendly with industry keywords
 - Each bullet is one concise line
 - Return ONLY JSON: {"bullets":["bullet 1","bullet 2","bullet 3"]}`
@@ -454,22 +461,23 @@ function normalizeDescResult(data) {
   const bullets = Array.isArray(data?.bullets)
     ? data.bullets.map(String).filter(Boolean).slice(0, 5).map(b => b.slice(0, 300))
     : []
-  return { bullets }
+  return { mode: data?.mode === "demo" ? "demo" : "live", bullets }
 }
 
-function getDescStub(lang) {
+function getDescStub(data, lang) {
   const isAr = lang === "ar"
   return normalizeDescResult({
+    mode: "demo",
     bullets: isAr
       ? [
-          "قاد تطوير نظام إدارة المحتوى مما أدى لزيادة الإنتاجية بنسبة 35%",
-          "أشرف على فريق من 5 مطورين وحقق تسليم المشاريع قبل الموعد بأسبوعين",
-          "حسّن أداء النظام وقلّل وقت الاستجابة بنسبة 40%",
+          `نفّذ [مهمة أو مشروعاً موثّقاً] بصفته ${data.jobTitle} وحقق [نتيجة موثّقة]`,
+          "تعاون مع [الفريق أو أصحاب المصلحة] لتنفيذ [إجراء أو نتيجة موثّقة]",
+          "حسّن [عملية أو نظاماً] بمقدار [مقياس موثّق أو دليل واضح]",
         ]
       : [
-          "Led development of a content management system, increasing team productivity by 35%",
-          "Managed a team of 5 developers, delivering projects 2 weeks ahead of schedule",
-          "Optimized system performance, reducing response time by 40%",
+          `Delivered [verified responsibility or project] as ${data.jobTitle}, resulting in [verified outcome]`,
+          "Collaborated with [team or stakeholders] to deliver [verified action or result]",
+          "Improved [process or system] by [verified metric or clear evidence]",
         ],
   })
 }
@@ -490,29 +498,17 @@ app.post("/api/generate-description", aiLimiter, async (req, res) => {
 
     const apiKey = process.env.ANTHROPIC_API_KEY
     if (!apiKey) {
-      return res.json(getDescStub(safeLang))
+      return res.json(getDescStub(sanitized, safeLang))
     }
 
     const prompt = buildDescriptionPrompt(sanitized, safeLang)
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 500,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    })
+    const response = await requestAnthropic(apiKey, prompt, 500)
 
     if (!response.ok) {
       const errText = await response.text()
       console.error(`[AI-Desc] Anthropic API error ${response.status}:`, errText)
-      return res.json(getDescStub(safeLang))
+      return res.json(getDescStub(sanitized, safeLang))
     }
 
     const aiData  = await response.json()
@@ -524,14 +520,13 @@ app.post("/api/generate-description", aiLimiter, async (req, res) => {
       parsed = JSON.parse(cleaned)
     } catch (parseErr) {
       console.error("[AI-Desc] JSON parse failed:", parseErr.message, "| Raw:", rawText.slice(0, 200))
-      return res.json(getDescStub(safeLang))
+      return res.json(getDescStub(sanitized, safeLang))
     }
 
     return res.json(normalizeDescResult(parsed))
 
   } catch (err) {
-    console.error("[AI-Desc] Unhandled error:", err)
-    return res.status(500).json({ error: "Internal server error." })
+    return sendAiRouteError(res, err, "AI-Desc")
   }
 })
 
@@ -553,10 +548,10 @@ ${context}
 أنشئ JSON فقط بالشكل التالي بدون أي نص إضافي:
 {
   "summary": "<ملخص مهني من 2-3 جمل>",
-  "skills": "<مهارات مناسبة للوظيفة مفصولة بفواصل، 8-12 مهارة>",
-  "experience": [{"title": "<المسمى الوظيفي>", "company": "<اسم شركة مناسب>", "desc": "<3 نقاط إنجاز مفصولة بسطر جديد>"}],
-  "education": [{"degree": "<درجة مناسبة>", "university": "<جامعة>"}]
-}`
+  "skills": "<مهارات مقترحة للوظيفة مفصولة بفواصل، على المستخدم تأكيد امتلاكه لها>"
+}
+
+لا تخترع أي خبرة أو جهة عمل أو تعليم أو أرقام. اجعل الملخص صياغة أولية لا تدّعي حقائق غير موجودة.`
   }
 
   return `You are a professional resume writer. Generate starter content for a resume based on:
@@ -566,10 +561,10 @@ ${context}
 Return ONLY JSON — no extra text, no markdown:
 {
   "summary": "<2-3 sentence professional summary>",
-  "skills": "<relevant skills comma-separated, 8-12 skills>",
-  "experience": [{"title": "<job title>", "company": "<realistic company name>", "desc": "<3 achievement bullet points separated by newlines>"}],
-  "education": [{"degree": "<appropriate degree>", "university": "<university name>"}]
-}`
+  "skills": "<suggested role-relevant skills, comma-separated, which the user must confirm>"
+}
+
+Never invent experience, employers, education, metrics, tools, or achievements. Draft a neutral starting point that makes no unsupported factual claims.`
 }
 
 function getOnboardingStub(data, lang) {
@@ -579,34 +574,20 @@ function getOnboardingStub(data, lang) {
 
   if (isAr) {
     return {
+      mode: "demo",
       summary: isGrad
-        ? `خريج جديد متحمس في مجال ${role} يبحث عن فرصة لتطبيق المهارات الأكاديمية في بيئة عمل احترافية. يتميز بالقدرة على التعلم السريع والعمل ضمن فريق.`
-        : `محترف ${role} ذو خبرة في تطوير وتنفيذ الحلول التقنية. يتميز بالقدرة على قيادة الفرق وتحقيق الأهداف بكفاءة عالية.`,
-      skills: isGrad
-        ? "Python, JavaScript, HTML, CSS, Git, SQL, Microsoft Office, التواصل, العمل الجماعي, حل المشكلات"
-        : "إدارة المشاريع, التخطيط الاستراتيجي, القيادة, التحليل, Python, JavaScript, SQL, Docker, Git, Agile",
-      experience: isGrad ? [] : [{
-        title: role,
-        company: "شركة التقنية المتقدمة",
-        desc: "قاد تطوير أنظمة تقنية رفعت الكفاءة التشغيلية بنسبة 30%\nأشرف على فريق من 4 أعضاء وحقق تسليم المشاريع في الوقت المحدد\nحسّن العمليات الداخلية مما وفّر 20 ساعة عمل أسبوعياً"
-      }],
-      education: [{ degree: isGrad ? "بكالوريوس علوم الحاسب" : "بكالوريوس", university: "جامعة الملك سعود" }],
+        ? `خريج جديد يستهدف دور ${role}. أضف هنا مجال دراستك ومشروعاً موثقاً ونقاط قوتك الفعلية.`
+        : `متخصص يستهدف دور ${role}. أضف هنا سنوات خبرتك الموثقة وأبرز نتيجة حققتها ونطاق عملك الفعلي.`,
+      skills: "[مهارة مؤكدة 1]، [مهارة مؤكدة 2]، [أداة استخدمتها فعلياً]",
     }
   }
 
   return {
+    mode: "demo",
     summary: isGrad
-      ? `Motivated ${role} graduate eager to apply academic knowledge in a professional environment. Strong analytical skills with a passion for continuous learning and collaborative problem-solving.`
-      : `Results-driven ${role} with proven experience in delivering high-impact solutions. Skilled in leading cross-functional teams and driving projects from concept to completion.`,
-    skills: isGrad
-      ? "Python, JavaScript, HTML, CSS, Git, SQL, Microsoft Office, Communication, Teamwork, Problem Solving"
-      : "Project Management, Strategic Planning, Leadership, Analysis, Python, JavaScript, SQL, Docker, Git, Agile",
-    experience: isGrad ? [] : [{
-      title: role,
-      company: "Tech Solutions Inc.",
-      desc: "Led development of technical systems improving operational efficiency by 30%\nManaged a team of 4, consistently delivering projects on time and within budget\nStreamlined internal processes, saving 20+ hours per week across the department"
-    }],
-    education: [{ degree: isGrad ? "Bachelor of Computer Science" : "Bachelor's Degree", university: "University" }],
+      ? `Graduate targeting a ${role} role. Add your verified field of study, one relevant project, and your genuine strengths.`
+      : `Professional targeting a ${role} role. Add your verified years of experience, strongest outcome, and actual scope of work.`,
+    skills: "[Verified skill 1], [Verified skill 2], [Tool you have actually used]",
   }
 }
 
@@ -627,7 +608,7 @@ app.post("/api/generate-onboarding", aiLimiter, async (req, res) => {
     }
 
     if (!sanitized.role) {
-      return res.json(getOnboardingStub(sanitized, safeLang))
+      return res.status(400).json({ error: "Target role is required for AI suggestions." })
     }
 
     const apiKey = process.env.ANTHROPIC_API_KEY
@@ -637,19 +618,7 @@ app.post("/api/generate-onboarding", aiLimiter, async (req, res) => {
 
     const prompt = buildOnboardingPrompt(sanitized, safeLang)
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 600,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    })
+    const response = await requestAnthropic(apiKey, prompt, 600)
 
     if (!response.ok) {
       console.error(`[AI-Onboard] Anthropic API error ${response.status}`)
@@ -670,28 +639,15 @@ app.post("/api/generate-onboarding", aiLimiter, async (req, res) => {
 
     // Normalize
     const result = {
+      mode: "live",
       summary: sanitizeString(String(parsed.summary || ""), 500),
       skills: sanitizeString(String(parsed.skills || ""), 500),
-      experience: Array.isArray(parsed.experience)
-        ? parsed.experience.slice(0, 3).map(e => ({
-            title: sanitizeString(String(e.title || ""), 120),
-            company: sanitizeString(String(e.company || ""), 120),
-            desc: sanitizeString(String(e.desc || ""), 500),
-          }))
-        : [],
-      education: Array.isArray(parsed.education)
-        ? parsed.education.slice(0, 2).map(e => ({
-            degree: sanitizeString(String(e.degree || ""), 120),
-            university: sanitizeString(String(e.university || ""), 120),
-          }))
-        : [],
     }
 
     return res.json(result)
 
   } catch (err) {
-    console.error("[AI-Onboard] Error:", err)
-    return res.status(500).json({ error: "Internal server error." })
+    return sendAiRouteError(res, err, "AI-Onboard")
   }
 })
 
@@ -721,7 +677,7 @@ ${resumeStr}
 التعليمات:
 - استخرج الكلمات المفتاحية والمهارات المطلوبة من وصف الوظيفة.
 - حدد المهارات الناقصة من السيرة الذاتية.
-- أعد كتابة النقاط الضعيفة من الخبرات والمشاريع لتتوافق مع الوظيفة، باستخدام أفعال إنجاز وأرقام.
+- أعد كتابة النقاط الموجودة فقط لتتوافق مع الوظيفة. استخدم الأرقام فقط إذا كانت موجودة في السيرة ولا تخترع أي مهارة أو خبرة أو نتيجة.
 - اكتب ملخصاً مهنياً محسناً يتوافق مع الوظيفة.
 - لا تخترع خبرات وهمية — حسّن ما هو موجود فقط.
 
@@ -740,7 +696,7 @@ ${resumeStr}
 Instructions:
 - Extract the key skills, technologies, and keywords the job requires.
 - Identify skills the resume is missing for this job.
-- Find weak bullet points in experience/projects and rewrite them to align with the job requirements. Use strong action verbs and quantified results. Each rewrite must have "original" (exact text from resume) and "improved" (optimized version targeting this job).
+- Rewrite only existing experience/project facts to align with the job. Preserve meaning and use metrics only when they already exist in the resume. Never invent skills, experience, tools, or results.
 - Write an optimized professional summary tailored to this specific job.
 - Do NOT invent fake experience — only improve what exists.
 - Focus rewrites on the most impactful changes for this job.
@@ -766,35 +722,6 @@ function normalizeOptimizeResult(data) {
   }
 }
 
-function getOptimizeStub(resumeData, lang) {
-  const isAr = lang === "ar"
-  return normalizeOptimizeResult({
-    keywords: isAr
-      ? ["JavaScript", "React", "Node.js", "API", "Git", "Agile"]
-      : ["JavaScript", "React", "Node.js", "REST API", "Git", "Agile", "CI/CD"],
-    rewrites: [
-      {
-        original: isAr ? "عملت على تطوير تطبيقات الويب" : "Worked on web application development",
-        improved: isAr
-          ? "طوّر تطبيقات ويب متجاوبة باستخدام React و Node.js، مما حسّن تجربة المستخدم وقلّل وقت التحميل بنسبة 35%"
-          : "Developed responsive web applications using React and Node.js, improving user experience and reducing load time by 35%",
-      },
-      {
-        original: isAr ? "مسؤول عن كتابة الكود واختبار البرامج" : "Responsible for writing code and testing software",
-        improved: isAr
-          ? "صمّم ونفّذ REST APIs وكتب اختبارات وحدة شاملة، مما رفع تغطية الاختبارات إلى 90% وقلّل الأخطاء الإنتاجية بنسبة 50%"
-          : "Engineered REST APIs and implemented comprehensive unit tests, achieving 90% code coverage and reducing production bugs by 50%",
-      },
-    ],
-    missingSkills: isAr
-      ? ["CI/CD", "Docker", "اختبارات الوحدة", "TypeScript"]
-      : ["CI/CD", "Docker", "Unit Testing", "TypeScript"],
-    summary: isAr
-      ? "مطور ويب متمرّس متخصص في React و Node.js مع خبرة في بناء تطبيقات ويب قابلة للتوسع. ملتزم بأفضل ممارسات البرمجة وتقديم حلول عالية الجودة. (تجريبي — أضف ANTHROPIC_API_KEY لتفعيل التحسين الحقيقي)"
-      : "Results-driven Full-Stack Developer specializing in React and Node.js with a track record of building scalable web applications. Committed to clean code practices, CI/CD pipelines, and delivering high-quality solutions in Agile environments. (Demo — add ANTHROPIC_API_KEY for real optimization)",
-  })
-}
-
 app.post("/api/optimize-resume", aiLimiter, async (req, res) => {
   try {
     const { lang, resumeData, jobDescription } = req.body || {}
@@ -816,29 +743,17 @@ app.post("/api/optimize-resume", aiLimiter, async (req, res) => {
 
     const apiKey = process.env.ANTHROPIC_API_KEY
     if (!apiKey) {
-      return res.json(getOptimizeStub(sanitized, safeLang))
+      return res.status(503).json({ error: "AI optimization is not configured." })
     }
 
     const prompt = buildOptimizePrompt(sanitized, safeJobDesc, safeLang)
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 1500,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    })
+    const response = await requestAnthropic(apiKey, prompt, 1500)
 
     if (!response.ok) {
       const errText = await response.text()
       console.error(`[AI-Optimize] Anthropic API error ${response.status}:`, errText)
-      return res.json(getOptimizeStub(sanitized, safeLang))
+      return res.status(502).json({ error: "AI provider request failed." })
     }
 
     const aiData  = await response.json()
@@ -850,14 +765,13 @@ app.post("/api/optimize-resume", aiLimiter, async (req, res) => {
       parsed = JSON.parse(cleaned)
     } catch (parseErr) {
       console.error("[AI-Optimize] JSON parse failed:", parseErr.message)
-      return res.json(getOptimizeStub(sanitized, safeLang))
+      return res.status(502).json({ error: "AI provider returned an invalid response." })
     }
 
     return res.json(normalizeOptimizeResult(parsed))
 
   } catch (err) {
-    console.error("[AI-Optimize] Error:", err)
-    return res.status(500).json({ error: "Internal server error." })
+    return sendAiRouteError(res, err, "AI-Optimize")
   }
 })
 
@@ -884,7 +798,7 @@ ${jobDescription}
 بيانات السيرة الذاتية الحالية:
 ${resumeStr}
 
-حلل متطلبات الوظيفة وقدّم اقتراحات لتخصيص السيرة الذاتية. أرجع JSON فقط بالشكل التالي:
+حلل متطلبات الوظيفة وقدّم اقتراحات لتخصيص السيرة الذاتية. لا تضف مهارة أو خبرة أو أداة أو نتيجة أو رقماً غير موجود في السيرة الحالية. إذا كانت معلومة ناقصة فاذكرها كتوصية ولا تضعها في النص المقترح. أرجع JSON فقط بالشكل التالي:
 {
   "matchScore": <0-100 نسبة التوافق الحالي>,
   "missingKeywords": ["كلمة مفتاحية ناقصة 1", "كلمة 2"],
@@ -907,7 +821,7 @@ ${jobDescription}
 Current Resume Data:
 ${resumeStr}
 
-Analyze the job requirements and suggest specific changes to tailor the resume. Return ONLY JSON — no extra text:
+Analyze the job requirements and suggest specific changes to tailor the resume. Never add a skill, experience, tool, outcome, or metric that is not present in the current resume. If information is missing, report it as a recommendation rather than inserting it into suggested copy. Return ONLY JSON — no extra text:
 {
   "matchScore": <0-100 current match percentage>,
   "missingKeywords": ["missing keyword 1", "keyword 2"],
@@ -919,51 +833,6 @@ Analyze the job requirements and suggest specific changes to tailor the resume. 
   "suggestedExperience": "<rewritten first experience description tailored to this job>",
   "currentExperience": "<current first experience description>"
 }`
-}
-
-function getTailorStub(resumeData, lang) {
-  const isAr = lang === "ar"
-  const currentSummary = resumeData.summary || ""
-  const currentSkills  = resumeData.skills || ""
-  const firstExp = resumeData.experience?.[0]?.desc || ""
-
-  if (isAr) {
-    return {
-      matchScore: 58,
-      missingKeywords: ["القيادة", "إدارة المشاريع", "Agile", "Scrum"],
-      presentKeywords: ["Python", "JavaScript", "Git"],
-      suggestedSummary: currentSummary
-        ? currentSummary + " متخصص في منهجيات Agile وإدارة المشاريع التقنية."
-        : "محترف تقني ذو خبرة في تطوير البرمجيات وإدارة المشاريع بمنهجيات Agile.",
-      currentSummary,
-      suggestedSkills: currentSkills
-        ? currentSkills + ", Agile, Scrum, إدارة المشاريع, القيادة"
-        : "Python, JavaScript, Git, Agile, Scrum, إدارة المشاريع, القيادة",
-      currentSkills,
-      suggestedExperience: firstExp
-        ? firstExp + "\nقاد فريق تطوير باستخدام منهجية Agile/Scrum"
-        : "قاد تطوير أنظمة تقنية باستخدام منهجية Agile مع فريق من 5 أعضاء",
-      currentExperience: firstExp,
-    }
-  }
-
-  return {
-    matchScore: 58,
-    missingKeywords: ["Leadership", "Project Management", "Agile", "Scrum"],
-    presentKeywords: ["Python", "JavaScript", "Git"],
-    suggestedSummary: currentSummary
-      ? currentSummary + " Experienced in Agile methodologies and technical project management."
-      : "Results-driven professional with expertise in software development and Agile project management.",
-    currentSummary,
-    suggestedSkills: currentSkills
-      ? currentSkills + ", Agile, Scrum, Project Management, Leadership"
-      : "Python, JavaScript, Git, Agile, Scrum, Project Management, Leadership",
-    currentSkills,
-    suggestedExperience: firstExp
-      ? firstExp + "\nLed development team using Agile/Scrum methodology"
-      : "Led development of technical systems using Agile methodology with a team of 5",
-    currentExperience: firstExp,
-  }
 }
 
 app.post("/api/tailor-resume", aiLimiter, async (req, res) => {
@@ -988,28 +857,16 @@ app.post("/api/tailor-resume", aiLimiter, async (req, res) => {
 
     const apiKey = process.env.ANTHROPIC_API_KEY
     if (!apiKey) {
-      return res.json(getTailorStub(sanitized, safeLang))
+      return res.status(503).json({ error: "AI job matching is not configured." })
     }
 
     const prompt = buildTailorPrompt(sanitized, safeJobDesc, safeJobTitle, safeLang)
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 1000,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    })
+    const response = await requestAnthropic(apiKey, prompt, 1000)
 
     if (!response.ok) {
       console.error(`[AI-Tailor] Anthropic API error ${response.status}`)
-      return res.json(getTailorStub(sanitized, safeLang))
+      return res.status(502).json({ error: "AI provider request failed." })
     }
 
     const aiData  = await response.json()
@@ -1021,7 +878,7 @@ app.post("/api/tailor-resume", aiLimiter, async (req, res) => {
       parsed = JSON.parse(cleaned)
     } catch {
       console.error("[AI-Tailor] JSON parse failed")
-      return res.json(getTailorStub(sanitized, safeLang))
+      return res.status(502).json({ error: "AI provider returned an invalid response." })
     }
 
     // Normalize
@@ -1032,18 +889,17 @@ app.post("/api/tailor-resume", aiLimiter, async (req, res) => {
       presentKeywords: Array.isArray(parsed.presentKeywords)
         ? parsed.presentKeywords.map(String).filter(Boolean).slice(0, 10) : [],
       suggestedSummary: sanitizeString(String(parsed.suggestedSummary || ""), 800),
-      currentSummary: sanitizeString(String(parsed.currentSummary || ""), 800),
+      currentSummary: sanitized.summary,
       suggestedSkills: sanitizeString(String(parsed.suggestedSkills || ""), 500),
-      currentSkills: sanitizeString(String(parsed.currentSkills || ""), 500),
+      currentSkills: sanitized.skills,
       suggestedExperience: sanitizeString(String(parsed.suggestedExperience || ""), 800),
-      currentExperience: sanitizeString(String(parsed.currentExperience || ""), 800),
+      currentExperience: sanitized.experience?.[0]?.desc || "",
     }
 
     return res.json(result)
 
   } catch (err) {
-    console.error("[AI-Tailor] Error:", err)
-    return res.status(500).json({ error: "Internal server error." })
+    return sendAiRouteError(res, err, "AI-Tailor")
   }
 })
 
@@ -1085,12 +941,15 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: "Internal server error." })
 })
 
-// ─── Graceful Shutdown ────────────────────────────────────────────────────────
-process.on("uncaughtException",  err => console.error("[FATAL] Uncaught exception:", err))
-process.on("unhandledRejection", err => console.error("[FATAL] Unhandled rejection:", err))
+if (require.main === module) {
+  process.on("uncaughtException", err => console.error("[FATAL] Uncaught exception:", err))
+  process.on("unhandledRejection", err => console.error("[FATAL] Unhandled rejection:", err))
 
-app.listen(PORT, () => {
-  console.log(`\n🚀 CreateCV server running at http://localhost:${PORT}`)
-  console.log(`   AI Analysis: ${process.env.ANTHROPIC_API_KEY ? "✅ LIVE" : "⚠️  DEMO (no API key)"}`)
-  console.log(`   Allowed origins: ${ALLOWED_ORIGINS.join(", ")}\n`)
-})
+  app.listen(PORT, () => {
+    console.log(`\n🚀 CreateCV server running at http://localhost:${PORT}`)
+    console.log(`   AI Analysis: ${process.env.ANTHROPIC_API_KEY ? "✅ LIVE" : "⚠️  DEMO (no API key)"}`)
+    console.log(`   Allowed origins: ${ALLOWED_ORIGINS.join(", ")}\n`)
+  })
+}
+
+module.exports = { app }
