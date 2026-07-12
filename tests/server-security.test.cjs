@@ -414,6 +414,43 @@ test("configuration rejects inconsistent quotas and multi-process memory limits"
   )
 })
 
+test("Railway binds its injected port on all interfaces and serves readiness", async () => {
+  const localConfig = readConfig({ NODE_ENV: "development" })
+  assert.equal(localConfig.host, "127.0.0.1")
+  assert.equal(localConfig.port, 3001)
+
+  const store = new MemoryQuotaStore({ maxEntries: 5000 })
+  const app = createApp({
+    env: {
+      ...BASE_ENV,
+      NODE_ENV: "development",
+      RAILWAY_ENVIRONMENT_ID: "test-railway-environment",
+      HOST: "127.0.0.1",
+      PORT: "8080",
+    },
+    quotaStore: store,
+    logger: { info() {}, warn() {}, error() {} },
+  })
+  const config = app.locals.createcv.config
+  assert.equal(config.host, "0.0.0.0")
+  assert.equal(config.port, 8080)
+
+  const server = await new Promise((resolve, reject) => {
+    const candidate = app.listen(0, config.host, () => resolve(candidate))
+    candidate.once("error", reject)
+  })
+
+  try {
+    assert.equal(server.address().address, "0.0.0.0")
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/health/ready`)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { status: "ready", version: "3.0.0" })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await store.close()
+  }
+})
+
 test("Redis quota adapter uses atomic scripts and namespaced keys", async () => {
   const calls = []
   const client = {

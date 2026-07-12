@@ -61,7 +61,8 @@ function parseOrigins(env, isDev) {
 function readConfig(env = process.env) {
   const nodeEnv = parseEnum(env, "NODE_ENV", "development", ["development", "test", "production"])
   const isDev = nodeEnv !== "production"
-  const inferredProxy = env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PUBLIC_DOMAIN ? "railway" : "direct"
+  const isRailway = Boolean(env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PUBLIC_DOMAIN)
+  const inferredProxy = isRailway ? "railway" : "direct"
   const proxyMode = parseEnum(env, "PROXY_MODE", inferredProxy, ["direct", "railway"])
   const quotaMode = parseEnum(env, "AI_QUOTA_STORE", env.REDIS_URL ? "redis" : "memory", ["memory", "redis"])
 
@@ -87,7 +88,10 @@ function readConfig(env = process.env) {
     throw new AppError(500, "INVALID_CONFIGURATION", "A shared quota store is required for multi-process production.", { expose: false })
   }
 
-  const host = String(env.HOST || (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1")).trim()
+  // Railway health checks reach the container through its public interface.
+  // Always bind all interfaces there, even if NODE_ENV is unset or a local
+  // HOST value was carried into the service configuration.
+  const host = String(isRailway ? "0.0.0.0" : env.HOST || (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1")).trim()
   if (!host || /[\r\n]/u.test(host)) {
     throw new AppError(500, "INVALID_CONFIGURATION", "Invalid HOST.", { expose: false })
   }
