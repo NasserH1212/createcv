@@ -302,6 +302,8 @@ export const i18n = {
     confirmAiApplyTitle:  "Verify this AI suggestion",
     confirmAiApplyBody:   "Only apply text that is true and supported by your real experience. Remove any skill, number, or claim you cannot verify.",
     confirmAiApplyYes:    "I verified it — apply",
+    confirmAiStaleBody:   "You edited this field while the suggestion was being generated. Applying will replace your newer edits with the AI text. Only apply verified, accurate content.",
+    onboardingAiSkipped:  "AI suggestions were ready, but you had already started writing — your text was kept.",
   },
 
   ar: {
@@ -584,6 +586,8 @@ export const i18n = {
     confirmAiApplyTitle:  "تحقق من اقتراح الذكاء الاصطناعي",
     confirmAiApplyBody:   "طبّق فقط النص الصحيح والمدعوم بخبرتك الفعلية. احذف أي مهارة أو رقم أو ادعاء لا يمكنك إثباته.",
     confirmAiApplyYes:    "تحققت منه — تطبيق",
+    confirmAiStaleBody:   "لقد عدّلت هذا الحقل أثناء إنشاء الاقتراح. التطبيق سيستبدل تعديلاتك الأحدث بنص الذكاء الاصطناعي. طبّق فقط المحتوى الصحيح الذي تحققت منه.",
+    onboardingAiSkipped:  "كانت اقتراحات الذكاء الاصطناعي جاهزة، لكنك بدأت الكتابة بالفعل — تم الاحتفاظ بنصك.",
   },
 }
 

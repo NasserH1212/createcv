@@ -17,6 +17,7 @@ import {
   createFocusTrap,
   prepareModal,
 } from "./Ui.js"
+import { postApi, isAbortError, createSingleFlight } from "./ApiClient.js"
 
 // ─── DOM Elements ─────────────────────────────────────────────────────────────
 
@@ -35,6 +36,7 @@ const getEl = {
 
 let focusTrap = null
 let initialized = false
+const flight = createSingleFlight()
 
 // ─── Open / Close ─────────────────────────────────────────────────────────────
 
@@ -56,8 +58,15 @@ export function closeTailorModal() {
   const modal   = getEl.modal()
   const overlay = getEl.overlay()
 
+  flight.cancel() // pending result has nowhere to go once the modal closes
+  setTailorBusy(false)
   focusTrap?.deactivate()
   closeModal(modal, overlay, getEl.openBtn(), null)
+}
+
+function setTailorBusy(busy) {
+  const analyzeBtn = getEl.analyzeBtn()
+  if (analyzeBtn) analyzeBtn.disabled = busy
 }
 
 function applyTailorTranslations() {
@@ -103,36 +112,32 @@ export async function tailorResume(resumeData, onApply) {
     return
   }
 
+  const signal = flight.begin()
+  setTailorBusy(true)
+
   // Show loading
   input?.classList.add("hidden")
   loading?.classList.remove("hidden")
   result?.classList.add("hidden")
 
   try {
-    const response = await fetch("/api/tailor-resume", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        lang: currentLang,
-        resumeData,
-        jobDescription,
-        jobTitle,
-      }),
-    })
+    const data = await postApi("/api/tailor-resume", {
+      lang: currentLang,
+      resumeData,
+      jobDescription,
+      jobTitle,
+    }, { signal })
 
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}))
-      throw new Error(err.error || `HTTP ${response.status}`)
-    }
-
-    const data = await response.json()
     renderTailorResult(data, onApply)
 
   } catch (err) {
-    console.error("[Tailor]", err.message)
+    if (isAbortError(err)) return
+    console.error("[Tailor]", err.code ?? "", err.message)
     loading?.classList.add("hidden")
     input?.classList.remove("hidden")
-    showToast(tr.tailorError, "error")
+    showToast(err.status === 429 || err.status === 503 ? err.message : tr.tailorError, "error", 5000)
+  } finally {
+    setTailorBusy(false)
   }
 }
 
@@ -156,7 +161,7 @@ function renderTailorResult(data, onApply) {
     `<span class="tailor-keyword tailor-keyword--missing">${escapeHtml(k)}</span>`
   ).join("")
   const presentKeywords = (data.presentKeywords || []).map(k =>
-    `<span class="tailor-keyword tailor-keyword--present">✓ ${escapeHtml(k)}</span>`
+    `<span class="tailor-keyword tailor-keyword--present">${escapeHtml(k)}</span>`
   ).join("")
 
   // Build suggestion sections
@@ -222,13 +227,15 @@ function renderTailorResult(data, onApply) {
 
   result.classList.remove("hidden")
 
-  // Wire apply buttons
+  // Wire apply buttons — expectedCurrent lets the applier detect that the
+  // user edited the field while the suggestion was being generated.
   result.querySelectorAll("[data-tailor-apply]").forEach(btn => {
     btn.addEventListener("click", async () => {
       const field = btn.dataset.tailorApply
       const value = btn.dataset.tailorValue
+      const expectedCurrent = btn.dataset.tailorCurrent ?? ""
       if (field && value && onApply) {
-        const applied = await onApply(field, value)
+        const applied = await onApply(field, value, expectedCurrent)
         if (!applied) return
         btn.textContent = tr.tailorApplied
         btn.classList.add("tailor-apply-btn--applied")
@@ -247,13 +254,15 @@ function renderTailorResult(data, onApply) {
 function buildSuggestion(title, field, current, suggested, onApply, tr) {
   const safeOld = escapeHtml(current || "—")
   const safeNew = escapeHtml(suggested || "")
-  const escapedValue = escapeHtml(suggested).replace(/"/g, "&quot;")
 
   return `
     <div class="tailor-suggestion">
       <div class="tailor-suggestion-head">
         ${escapeHtml(title)}
-        <button type="button" class="tailor-apply-btn" data-tailor-apply="${field}" data-tailor-value="${escapedValue}">
+        <button type="button" class="tailor-apply-btn"
+                data-tailor-apply="${field}"
+                data-tailor-value="${escapeHtml(suggested)}"
+                data-tailor-current="${escapeHtml(current || "")}">
           ${escapeHtml(tr.tailorApplyBtn)}
         </button>
       </div>

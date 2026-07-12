@@ -11,6 +11,7 @@
 import { escapeHtml, uid } from "./Utils.js"
 import { currentLang, t } from "./I18n.js"
 import { showToast } from "./Ui.js"
+import { postApi, isAbortError, createSingleFlight } from "./ApiClient.js"
 
 // ─── Daily Usage Limit ──────────────────────────────────────────────────────
 
@@ -30,7 +31,12 @@ function getUsageToday() {
 function incrementUsage() {
   const today = new Date().toISOString().slice(0, 10)
   const count = getUsageToday() + 1
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ date: today, count }))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ date: today, count }))
+  } catch {
+    // Quota persistence failing must never discard the generated text —
+    // the caller continues rendering the result regardless.
+  }
   return count
 }
 
@@ -159,6 +165,8 @@ export function createAiWriteButton(descTextarea, onUpdate) {
 
 // ─── Generate Handler ────────────────────────────────────────────────────────
 
+const writerFlight = createSingleFlight()
+
 async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   const tr = t()
   const jobTitle    = form.querySelector('[data-ai="jobTitle"]')?.value?.trim()
@@ -166,7 +174,7 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   const years       = form.querySelector('[data-ai="years"]')?.value?.trim()
 
   if (!jobTitle) {
-    showToast(tr.aiWriteJobTitle + " ⚠️", "warn")
+    showToast(tr.aiWriteJobTitle, "warn")
     form.querySelector('[data-ai="jobTitle"]')?.focus()
     return
   }
@@ -175,6 +183,10 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   const result   = form.querySelector(".ai-write-result")
   const actions  = form.querySelector(".ai-write-actions")
   const fields   = form.querySelector(".ai-write-fields")
+  const generateBtn = form.querySelector(".ai-write-generate")
+
+  const signal = writerFlight.begin()
+  if (generateBtn) generateBtn.disabled = true
 
   // Show loading
   form.setAttribute("aria-busy", "true")
@@ -188,22 +200,27 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
   result?.setAttribute("aria-hidden", "true")
   requestAnimationFrame(() => loading?.focus({ preventScroll: true }))
 
+  const restoreForm = () => {
+    loading?.classList.add("hidden")
+    loading?.setAttribute("aria-hidden", "true")
+    actions?.classList.remove("hidden")
+    actions?.setAttribute("aria-hidden", "false")
+    fields?.classList.remove("hidden")
+    fields?.setAttribute("aria-hidden", "false")
+    form.setAttribute("aria-busy", "false")
+  }
+
   try {
-    const response = await fetch("/api/generate-description", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        lang: currentLang,
-        descInput: { jobTitle, achievement, years },
-      }),
-    })
+    const data = await postApi("/api/generate-description", {
+      lang: currentLang,
+      descInput: { jobTitle, achievement, years },
+    }, { signal })
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-
-    const data = await response.json()
     const bullets = data.bullets || []
+
+    // The card may have been removed while the request was pending —
+    // don't render into a detached DOM and don't charge the daily quota.
+    if (!descTextarea.isConnected || !form.isConnected) return
 
     if (data.mode === "demo") {
       showToast(tr.aiWriteDemo, "info", 6000)
@@ -213,28 +230,24 @@ async function handleGenerate(form, descTextarea, counter, mainBtn, onUpdate) {
       throw new Error("Empty response")
     }
 
-    // Increment usage
+    // Quota is only consumed for a result the user can actually use.
     incrementUsage()
-    const remaining = getRemainingUses()
-    updateCounter(counter, remaining)
+    updateCounter(counter, getRemainingUses())
 
-    // Show result
     loading?.classList.add("hidden")
     loading?.setAttribute("aria-hidden", "true")
     form.setAttribute("aria-busy", "false")
     renderResult(result, bullets, form, descTextarea, mainBtn, counter, onUpdate)
 
   } catch (err) {
-    console.error("[AiWriter]", err.message)
-    loading?.classList.add("hidden")
-    loading?.setAttribute("aria-hidden", "true")
-    actions?.classList.remove("hidden")
-    actions?.setAttribute("aria-hidden", "false")
-    fields?.classList.remove("hidden")
-    fields?.setAttribute("aria-hidden", "false")
-    form.setAttribute("aria-busy", "false")
-    showToast(tr.aiWriteError, "error")
+    if (isAbortError(err)) { restoreForm(); return }
+    console.error("[AiWriter]", err.code ?? "", err.message)
+    if (!form.isConnected) return
+    restoreForm()
+    showToast(err.status === 429 ? err.message : tr.aiWriteError, "error", 5000)
     requestAnimationFrame(() => form.querySelector(".ai-write-generate")?.focus())
+  } finally {
+    if (generateBtn) generateBtn.disabled = false
   }
 }
 
@@ -274,7 +287,7 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn, counter, o
     mainBtn.classList.remove("hidden")
     mainBtn.setAttribute("aria-expanded", "false")
 
-    showToast("✓", "success", 1500)
+    showToast(t().aiWriteUse, "success", 1500)
     descTextarea.focus({ preventScroll: true })
   })
 

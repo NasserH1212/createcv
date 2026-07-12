@@ -70,6 +70,21 @@ export function validateField(input) {
   return !error
 }
 
+/**
+ * Clears stale validation state after bulk data changes
+ * (clear all, sample load, importing a shared copy).
+ */
+export function resetValidationState() {
+  Object.keys(FIELD_RULES).forEach(id => {
+    const input = document.getElementById(id)
+    if (!input) return
+    input.removeAttribute("aria-invalid")
+    input.classList.remove("field-control--invalid")
+    const target = errorElement(input)
+    if (target) target.textContent = ""
+  })
+}
+
 export function initValidation() {
   Object.keys(FIELD_RULES).forEach(id => {
     const input = document.getElementById(id)

@@ -15,7 +15,8 @@ import { $id, $all, debounce, splitComma } from "./modules/Utils.js"
 import { normalizeResumeState, hasResumeContent } from "./modules/Schema.js"
 import { t, currentLang, setLang }       from "./modules/I18n.js"
 import { showToast, showConfirm, updateATSBar } from "./modules/Ui.js"
-import { saveData, loadData, clearData, createAutosave } from "./modules/Storage.js"
+import { saveData, loadData, clearData, createAutosave, backupData } from "./modules/Storage.js"
+import { postApi } from "./modules/ApiClient.js"
 import { renderFullPreview }             from "./modules/Preview.js"
 import { calculateATSScore }             from "./modules/Ats.js"
 import { exportPDF }                     from "./modules/Pdf.js"
@@ -24,7 +25,7 @@ import { initShare, decodeShareLink }    from "./modules/Share.js"
 import { initJobTailor, tailorResume, closeTailorModal } from "./modules/JobTailor.js"
 import { hasCompletedOnboarding, initOnboarding } from "./modules/Onboarding.js"
 import { getTheme, initTheme }           from "./modules/Theme.js"
-import { initValidation, validateExportReadiness } from "./modules/Validation.js"
+import { initValidation, validateExportReadiness, resetValidationState } from "./modules/Validation.js"
 import {
   createEducation, createExperience, createProject, createCertification, createLanguageItem,
   getEducationData, getExperienceData, getProjectsData, getCertificationsData, getLanguagesData,
@@ -469,30 +470,41 @@ async function handleOnboardingAI(data) {
   applyTranslation(lang)
   showToast(lang === "ar" ? "جاري إنشاء محتوى بالذكاء الاصطناعي..." : "AI is generating your starter content...", "info", 4000)
 
+  // Snapshot the destination fields so a slow response can never
+  // silently overwrite text the user typed while waiting.
+  const summaryBefore = inputs.summary?.value ?? ""
+  const skillsBefore  = inputs.skills?.value ?? ""
+
   try {
-    const res = await fetch("/api/generate-onboarding", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        lang,
-        onboardingData: { name, role, profileType },
-      }),
+    const result = await postApi("/api/generate-onboarding", {
+      lang,
+      onboardingData: { name, role, profileType },
+      // name is accepted for backward compatibility but the server
+      // no longer forwards it to the AI provider.
     })
 
-    if (!res.ok) throw new Error("API error")
-    const result = await res.json()
-
-    // Fill in AI-generated content
-    if (inputs.summary && result.summary) inputs.summary.value = result.summary
-    if (inputs.skills && result.skills) inputs.skills.value = result.skills
+    let skippedAny = false
+    if (inputs.summary && result.summary) {
+      if (inputs.summary.value === summaryBefore) inputs.summary.value = result.summary
+      else skippedAny = true
+    }
+    if (inputs.skills && result.skills) {
+      if (inputs.skills.value === skillsBefore) inputs.skills.value = result.skills
+      else skippedAny = true
+    }
 
     updateSummaryCounter()
     updateAll()
     scheduleAutosave()
-    const onboardingMessage = result.mode === "demo"
-      ? (lang === "ar" ? "اقتراح تجريبي: استبدل كل نص بين أقواس بمعلوماتك الموثقة." : "Demo suggestion: replace every bracketed detail with verified information.")
-      : (lang === "ar" ? "تم اقتراح ملخص ومهارات أولية. راجعهما وعدّلهما قبل الاستخدام." : "Starter summary and skills suggested. Review and edit them before use.")
-    showToast(onboardingMessage, result.mode === "demo" ? "info" : "success", 6000)
+
+    if (skippedAny) {
+      showToast(t().onboardingAiSkipped, "info", 6000)
+    } else {
+      const onboardingMessage = result.mode === "demo"
+        ? (lang === "ar" ? "اقتراح تجريبي: استبدل كل نص بين أقواس بمعلوماتك الموثقة." : "Demo suggestion: replace every bracketed detail with verified information.")
+        : (lang === "ar" ? "تم اقتراح ملخص ومهارات أولية. راجعهما وعدّلهما قبل الاستخدام." : "Starter summary and skills suggested. Review and edit them before use.")
+      showToast(onboardingMessage, result.mode === "demo" ? "info" : "success", 6000)
+    }
 
   } catch (err) {
     console.error("[Onboarding AI]", err)
@@ -559,6 +571,7 @@ function initSharedViewActions() {
   $id("exitSharedBtn")?.addEventListener("click", () => {
     leaveSharedView()
     clearEditorFields()
+    resetValidationState()
     const saved = loadData()
     if (saved) restoreState(saved.state, handleStateMutation)
     updateSummaryCounter()
@@ -642,27 +655,34 @@ function initMoreMenu() {
   })
 }
 
-async function applyTailorChange(field, value) {
-  const verified = await showConfirm({
-    title: t().confirmAiApplyTitle,
-    body: t().confirmAiApplyBody,
-    confirmLabel: t().confirmAiApplyYes,
-    cancelLabel: t().confirmClearNo,
-    variant: "primary",
-  })
-  if (!verified) return false
-
+async function applyTailorChange(field, value, expectedCurrent = "") {
   let target = null
   if (field === "summary") target = inputs.summary
   if (field === "skills") target = inputs.skills
   if (field === "experience") {
     target = document.querySelector(".item-card[data-type='experience'] [data-field='desc']")
     if (!target) {
+      // The destination section was removed while the suggestion was pending.
       showToast(t().tailorAddExperienceFirst, "info")
       return false
     }
   }
   if (!target) return false
+
+  // If the user edited the field after the suggestion was generated,
+  // warn explicitly that newer edits would be replaced.
+  const stale = expectedCurrent !== "" && target.value.trim() !== expectedCurrent.trim()
+
+  const verified = await showConfirm({
+    title: t().confirmAiApplyTitle,
+    body: stale ? t().confirmAiStaleBody : t().confirmAiApplyBody,
+    confirmLabel: t().confirmAiApplyYes,
+    cancelLabel: t().confirmClearNo,
+    variant: stale ? "danger" : "primary",
+  })
+  if (!verified) return false
+
+  backupData(getState()) // last-known-good before an AI-driven replacement
   target.value = value
   target.dispatchEvent(new Event("input", { bubbles: true }))
   handleStateMutation()
@@ -749,16 +769,18 @@ function init() {
     })
     if (confirmed) {
       autosave.cancel?.()
-      clearData()
+      backupData(getState()) // recoverable after an accidental clear
+      const cleared = clearData()
       clearEditorFields()
+      resetValidationState()
       if (templateSelect) {
         templateSelect.value = "classic"
         applyTemplate("classic")
       }
       updateAll()
       updateSummaryCounter()
-      updateSaveStatus("saved")
-      showToast(tr.toastCleared, "info")
+      updateSaveStatus(cleared ? "saved" : "error")
+      showToast(cleared ? tr.toastCleared : tr.saveStatusError, cleared ? "info" : "error")
     }
   })
 
@@ -772,7 +794,9 @@ function init() {
         variant: "primary",
       })
       if (!confirmed) return
+      backupData(getState()) // recoverable after replacing with sample data
     }
+    resetValidationState()
 
     if (inputs.name)     inputs.name.value     = "Nasser Al-Tamimi"
     if (inputs.role)     inputs.role.value     = "Full-Stack Software Engineer"
