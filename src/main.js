@@ -550,6 +550,16 @@ function enterSharedView() {
   document.body.classList.add("shared-view")
   $id("sharedViewBanner")?.classList.remove("hidden")
   updateSaveStatus("shared")
+
+  // Belt-and-braces with the server's X-Robots-Tag: shared views are
+  // never indexable, even when served from a non-Express host.
+  if (!document.querySelector('meta[name="robots"][data-shared-view]')) {
+    const meta = document.createElement("meta")
+    meta.name = "robots"
+    meta.content = "noindex, nofollow, noarchive"
+    meta.dataset.sharedView = "true"
+    document.head.appendChild(meta)
+  }
 }
 
 function leaveSharedView() {
@@ -572,6 +582,7 @@ function initSharedViewActions() {
     leaveSharedView()
     clearEditorFields()
     resetValidationState()
+    hideValidationSummary()
     const saved = loadData()
     if (saved) restoreState(saved.state, handleStateMutation)
     updateSummaryCounter()
@@ -596,6 +607,52 @@ function initSectionNavigation() {
       requestAnimationFrame(() => target.querySelector("input, textarea, select, button")?.focus({ preventScroll: true }))
     })
   })
+}
+
+// ─── Validation Summary (failed export) ──────────────────────────────────────
+
+/**
+ * Renders the complete list of validation problems with links that move
+ * focus to the offending field, then moves focus to the summary itself
+ * so screen readers announce it.
+ */
+function renderValidationSummary(readiness) {
+  const summary = $id("validationSummary")
+  if (!summary) return
+
+  summary.innerHTML = ""
+  const heading = document.createElement("strong")
+  heading.textContent = readiness.summaryTitle
+  summary.appendChild(heading)
+
+  const list = document.createElement("ul")
+  readiness.errors.forEach(({ id, labelId, message }) => {
+    const item = document.createElement("li")
+    const link = document.createElement("button")
+    link.type = "button"
+    const fieldLabel = (labelId && $id(labelId)?.textContent) || id
+    link.textContent = fieldLabel
+    link.addEventListener("click", () => {
+      const field = $id(id)
+      field?.scrollIntoView({ behavior: "smooth", block: "center" })
+      requestAnimationFrame(() => field?.focus())
+    })
+    item.appendChild(link)
+    item.appendChild(document.createTextNode(` — ${message}`))
+    list.appendChild(item)
+  })
+  summary.appendChild(list)
+
+  summary.classList.remove("hidden")
+  summary.scrollIntoView({ behavior: "smooth", block: "center" })
+  requestAnimationFrame(() => summary.focus())
+}
+
+function hideValidationSummary() {
+  const summary = $id("validationSummary")
+  if (!summary) return
+  summary.classList.add("hidden")
+  summary.innerHTML = ""
 }
 
 function updateSummaryCounter() {
@@ -773,6 +830,7 @@ function init() {
       const cleared = clearData()
       clearEditorFields()
       resetValidationState()
+      hideValidationSummary()
       if (templateSelect) {
         templateSelect.value = "classic"
         applyTemplate("classic")
@@ -797,6 +855,7 @@ function init() {
       backupData(getState()) // recoverable after replacing with sample data
     }
     resetValidationState()
+    hideValidationSummary()
 
     if (inputs.name)     inputs.name.value     = "Nasser Al-Tamimi"
     if (inputs.role)     inputs.role.value     = "Full-Stack Software Engineer"
@@ -820,11 +879,10 @@ function init() {
     const tr = t()
     const readiness = validateExportReadiness(getState())
     if (!readiness.valid) {
-      showToast(readiness.message, "error", 5000)
-      readiness.focusTarget?.scrollIntoView({ behavior: "smooth", block: "center" })
-      requestAnimationFrame(() => readiness.focusTarget?.focus())
+      renderValidationSummary(readiness)
       return
     }
+    hideValidationSummary()
 
     const button = $id("pdfBtn")
     button?.setAttribute("aria-busy", "true")

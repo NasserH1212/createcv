@@ -392,6 +392,15 @@ function checkCriticalPaths() {
 
 const staticMaxAge = IS_PROD ? "2h" : 0
 
+// Shared-resume views (?cv=…) must never be indexed by search engines —
+// the URL itself contains the resume payload.
+app.use((req, res, next) => {
+  if (req.query.cv !== undefined) {
+    res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
+  }
+  next()
+})
+
 app.use(express.static(PUBLIC_DIR, { maxAge: staticMaxAge, etag: true }))
 
 app.use("/src", express.static(SRC_DIR, {

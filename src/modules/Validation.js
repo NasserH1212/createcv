@@ -27,6 +27,7 @@ const messages = {
     phone: "Enter a valid phone number with at least 7 digits.",
     url: "Enter a valid web address, such as linkedin.com/in/name.",
     content: "Add a summary, skills, education, experience, or a project before export.",
+    summaryTitle: "Fix these before printing:",
   },
   ar: {
     required: "هذا الحقل مطلوب قبل التصدير.",
@@ -34,7 +35,17 @@ const messages = {
     phone: "أدخل رقم هاتف صحيحاً يحتوي على 7 أرقام على الأقل.",
     url: "أدخل رابطاً صحيحاً، مثل linkedin.com/in/name.",
     content: "أضف ملخصاً أو مهارات أو تعليماً أو خبرة أو مشروعاً قبل التصدير.",
+    summaryTitle: "أصلح ما يلي قبل الطباعة:",
   },
+}
+
+const FIELD_LABEL_IDS = {
+  fullName: "labelFullName",
+  targetRole: "labelTargetRole",
+  email: "labelEmail",
+  phone: "labelPhone",
+  linkedin: "labelLinkedin",
+  github: "labelGithub",
 }
 
 function message(key) {
@@ -96,13 +107,26 @@ export function initValidation() {
   })
 }
 
+/**
+ * Validates EVERY rule field in one pass (it does not stop at the first
+ * failure) plus the minimum-content requirement, so the user sees the
+ * complete list of problems at once.
+ *
+ * Invalid populated optional fields (email, phone, URLs) block export:
+ * a resume with a broken email helps nobody.
+ *
+ * @returns {{ valid: boolean, errors: Array<{id: string, labelId: string, message: string}>, focusTarget: HTMLElement|null, summaryTitle: string }}
+ */
 export function validateExportReadiness(state) {
-  const name = document.getElementById("fullName")
-  const role = document.getElementById("targetRole")
-  const basicsValid = [name, role].every(validateField)
-  if (!basicsValid) {
-    return { valid: false, focusTarget: [name, role].find(el => el?.getAttribute("aria-invalid") === "true"), message: message("required") }
-  }
+  const errors = []
+
+  Object.entries(FIELD_RULES).forEach(([id, rule]) => {
+    const input = document.getElementById(id)
+    if (!input) return
+    validateField(input) // updates aria-invalid + inline message
+    const error = ruleError(input, rule)
+    if (error) errors.push({ id, labelId: FIELD_LABEL_IDS[id], message: error })
+  })
 
   const hasContent = Boolean(
     state.summary?.trim().length >= 20 ||
@@ -111,8 +135,15 @@ export function validateExportReadiness(state) {
     state.experience?.some(item => item.title || item.company) ||
     state.projects?.some(item => item.name)
   )
+  if (!hasContent) {
+    errors.push({ id: "summary", labelId: "labelSummary", message: message("content") })
+  }
 
-  return hasContent
-    ? { valid: true }
-    : { valid: false, focusTarget: document.getElementById("summary"), message: message("content") }
+  const focusTarget = errors.length ? document.getElementById(errors[0].id) : null
+  return {
+    valid: errors.length === 0,
+    errors,
+    focusTarget,
+    summaryTitle: message("summaryTitle"),
+  }
 }

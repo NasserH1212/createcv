@@ -10,6 +10,8 @@
   <meta name="theme-color" content="#FBF7F1" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#14110E" media="(prefers-color-scheme: dark)" />
   <meta name="robots" content="index, follow" />
+  <!-- Share links carry resume data in the URL; never leak it via Referer. -->
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <link rel="canonical" href="https://createcvpro.com/" />
 
   <!-- Open Graph -->
@@ -434,6 +436,9 @@
         </div>
 
         <div class="progress-steps" id="progressChecklist" aria-label="Resume essentials"></div>
+
+        <!-- Populated only when a print/export attempt fails validation. -->
+        <div id="validationSummary" class="validation-summary hidden" role="alert" tabindex="-1"></div>
 
         <nav class="section-nav" aria-label="Resume sections">
           <button type="button" class="section-nav-btn active" data-section-target="personalSection"       id="navPersonal">Personal</button>

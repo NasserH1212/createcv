@@ -1009,6 +1009,39 @@ html[dir="rtl"] .panel-header h2 { font-family: var(--font-ar-display); font-wei
 }
 
 
+/* ─── Validation summary (failed export) ───── */
+.validation-summary {
+  margin: 16px 24px 0;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, var(--color-line));
+  border-radius: var(--r-md);
+  background: var(--color-danger-soft);
+  color: var(--color-text);
+}
+.validation-summary:focus-visible { outline: 2px solid var(--color-danger); outline-offset: 2px; }
+.validation-summary strong {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-danger);
+}
+.validation-summary ul { margin: 0; padding-inline-start: 18px; }
+.validation-summary li { margin-bottom: 4px; font-size: 0.85rem; line-height: 1.5; }
+.validation-summary button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-danger);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.validation-summary button:hover { color: color-mix(in srgb, var(--color-danger) 80%, black); }
+
 /* ─────────────────────────────────────────────
    10. SECTION NAV — sliding underline
 ───────────────────────────────────────────── */
@@ -3045,7 +3078,31 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
 /* ─────────────────────────────────────────────
    30. PRINT — resume paper only
 ───────────────────────────────────────────── */
+@page {
+  size: A4;
+  margin: 0; /* the paper supplies its own 18mm padding */
+}
+
 @media print {
+  /* Section headings must never be orphaned from their first item,
+     and individual entries must not be sliced across pages. */
+  .resume-section h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  .resume-item,
+  .resume-header {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .resume-section {
+    break-inside: auto;
+  }
+  .tag-list {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   html, body {
     width: 100% !important;
     min-height: 0 !important;
