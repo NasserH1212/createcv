@@ -7,28 +7,16 @@
 
 "use strict"
 
-import { $id, safeHttpUrl } from "./Utils.js"
+import { $id }              from "./Utils.js"
 import { currentLang, t }   from "./I18n.js"
 import { showToast, createFocusTrap } from "./Ui.js"
+import { normalizeResumeState, toCompactPayload } from "./Schema.js"
 
 const SHARE_VERSION = 1
 const SHARE_PREFIX = `v${SHARE_VERSION}.`
 const MAX_URL_LENGTH = 8000
 const MAX_PARAM_LENGTH = 8000
 const MAX_JSON_BYTES = 5600
-const MAX_ARRAY_ITEMS = 10
-
-const ITEM_SCHEMAS = {
-  education: {
-    degree: 150, university: 150, start: 20, end: 20, gpa: 20, current: "boolean",
-  },
-  experience: {
-    title: 120, company: 120, start: 20, end: 20, desc: 2000, current: "boolean",
-  },
-  projects: { name: 150, url: 200, desc: 2000 },
-  certifications: { name: 150, issuer: 150, date: 30 },
-  languages: { language: 60, level: 30 },
-}
 
 let focusTrap = null
 
@@ -40,87 +28,17 @@ class ShareDataError extends Error {
   }
 }
 
-function isPlainObject(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
-}
-
-function readString(source, key, maxLength) {
-  const value = source[key]
-  if (value === undefined || value === null) return ""
-  if (typeof value !== "string" || value.length > maxLength) {
-    throw new ShareDataError("invalid", `Invalid shared field: ${key}`)
-  }
-  return value
-}
-
-function readEnum(value, allowed, fallback, field) {
-  if (value === undefined || value === null || value === "") return fallback
-  if (typeof value !== "string" || !allowed.includes(value)) {
-    throw new ShareDataError("invalid", `Invalid shared field: ${field}`)
-  }
-  return value
-}
-
-function normalizeItems(value, schema, { urlField } = {}) {
-  if (value === undefined || value === null) return []
-  if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) {
-    throw new ShareDataError("invalid", "Invalid shared list")
-  }
-
-  return value.map(item => {
-    if (!isPlainObject(item)) throw new ShareDataError("invalid", "Invalid shared item")
-
-    const normalized = {}
-    Object.entries(schema).forEach(([key, rule]) => {
-      if (rule === "boolean") {
-        const fieldValue = item[key]
-        if (fieldValue !== undefined && typeof fieldValue !== "boolean") {
-          throw new ShareDataError("invalid", `Invalid shared field: ${key}`)
-        }
-        normalized[key] = fieldValue === true
-      } else {
-        normalized[key] = readString(item, key, rule)
-      }
-    })
-
-    if (urlField && normalized[urlField]) {
-      normalized[urlField] = safeHttpUrl(normalized[urlField]) ?? ""
-    }
-    return normalized
-  })
-}
-
 /**
- * Validates both compact legacy payloads and full-key state objects, returning
- * the compact shape expected by main.js restoreState().
+ * Validates and normalizes any share payload (compact or full keys)
+ * through the canonical schema, returning canonical full-key state.
+ * Throws only when the payload is not resume-shaped at all.
  */
 function normalizePayload(raw) {
-  if (!isPlainObject(raw)) throw new ShareDataError("invalid", "Invalid shared resume")
-
-  const value = (compactKey, fullKey) => raw[compactKey] ?? raw[fullKey]
-  const normalized = {
-    n:    readString({ n: value("n", "name") }, "n", 100),
-    r:    readString({ r: value("r", "role") }, "r", 100),
-    e:    readString({ e: value("e", "email") }, "e", 120),
-    p:    readString({ p: value("p", "phone") }, "p", 30),
-    l:    readString({ l: value("l", "location") }, "l", 100),
-    li:   readString({ li: value("li", "linkedin") }, "li", 200),
-    g:    readString({ g: value("g", "github") }, "g", 200),
-    s:    readString({ s: value("s", "summary") }, "s", 800),
-    sk:   readString({ sk: value("sk", "skills") }, "sk", 500),
-    pt:   readEnum(value("pt", "profileType"), ["graduate", "experienced"], "experienced", "profileType"),
-    lang: readEnum(raw.lang, ["en", "ar"], "en", "lang"),
-    tmpl: readEnum(value("tmpl", "template"), ["classic", "executive", "minimal"], "classic", "template"),
-    edu:  normalizeItems(value("edu", "education"), ITEM_SCHEMAS.education),
-    exp:  normalizeItems(value("exp", "experience"), ITEM_SCHEMAS.experience),
-    proj: normalizeItems(value("proj", "projects"), ITEM_SCHEMAS.projects, { urlField: "url" }),
-    cert: normalizeItems(value("cert", "certifications"), ITEM_SCHEMAS.certifications),
-    langs:normalizeItems(value("langs", "languages") ?? raw.languagesData, ITEM_SCHEMAS.languages),
+  const { state, issues } = normalizeResumeState(raw)
+  if (issues.some(issue => issue.code === "invalid-root")) {
+    throw new ShareDataError("invalid", "Invalid shared resume")
   }
-
-  return normalized
+  return state
 }
 
 function utf8ToBase64Url(text) {
@@ -180,7 +98,7 @@ function notifyShareError(error, action) {
  */
 export function generateShareLink(state) {
   try {
-    const payload = normalizePayload(state)
+    const payload = toCompactPayload(normalizePayload(state))
     const json = JSON.stringify(payload)
     assertPayloadSize(json)
 

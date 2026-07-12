@@ -5,17 +5,26 @@
 
 "use strict"
 
+import { safeWebUrl } from "./Schema.js"
+
+const HTML_ESCAPES = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+}
+
 /**
  * Escapes HTML special characters to prevent XSS.
- * Used whenever user-supplied text is injected into innerHTML.
+ * Quotes are escaped too, so the result is safe in attribute values
+ * as well as element content.
  * @param {string} str
  * @returns {string}
  */
 export function escapeHtml(str) {
   if (!str) return ""
-  const div = document.createElement("div")
-  div.textContent = String(str)
-  return div.innerHTML
+  return String(str).replace(/[&<>"']/g, ch => HTML_ESCAPES[ch])
 }
 
 /**
@@ -47,37 +56,14 @@ export function splitComma(text) {
 
 /**
  * Normalizes a user-entered web URL and rejects unsafe protocols.
- * Bare domains are treated as HTTPS URLs.
+ * Thin wrapper over the canonical implementation in Schema.js —
+ * preserves the historical null-on-invalid contract.
  *
  * @param {unknown} value
  * @returns {string|null} A normalized http(s) URL, otherwise null.
  */
 export function safeHttpUrl(value) {
-  if (typeof value !== "string") return null
-
-  const raw = value.trim()
-  if (!raw) return null
-
-  const isBareHostWithPort = /^(?:(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d-]+|localhost|127(?:\.\d{1,3}){3}|\[::1\]):\d{1,5}(?:[/?#]|$)/i.test(raw)
-  const hasExplicitScheme = /^[a-z][a-z\d+.-]*:/i.test(raw) && !isBareHostWithPort
-  const candidate = raw.startsWith("//")
-    ? `https:${raw}`
-    : hasExplicitScheme
-      ? raw
-      : `https://${raw}`
-
-  try {
-    const parsed = new URL(candidate)
-    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) return null
-    const hasWebPrefix = raw.startsWith("//") || hasExplicitScheme
-    const isBareWebHost = parsed.hostname === "localhost"
-      || parsed.hostname.includes(".")
-      || parsed.hostname.includes(":")
-    if (!hasWebPrefix && !isBareWebHost) return null
-    return parsed.href
-  } catch {
-    return null
-  }
+  return safeWebUrl(value) || null
 }
 
 /**

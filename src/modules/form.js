@@ -16,6 +16,13 @@
 import { uid, $all } from "./Utils.js"
 import { t, currentLang }        from "./I18n.js"
 import { createAiWriteButton }   from "./AiWriter.js"
+import { ITEM_FIELDS }           from "./Schema.js"
+
+// Canonical length caps — same values the server and share links enforce.
+const EDU  = ITEM_FIELDS.education
+const EXP  = ITEM_FIELDS.experience
+const PROJ = ITEM_FIELDS.projects
+const CERT = ITEM_FIELDS.certifications
 
 // ─── Language option lists ────────────────────────────────────────────────────
 
@@ -169,11 +176,11 @@ export function createEducation(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("education", tr.educationCardTitle)
 
-  const { wrapper: degreeW }                         = makeField(tr.degreeLabel,     { type:"text", value: data.degree      || "", placeholder:"B.Sc. Computer Science", maxlength:"150" },    "degree")
-  const { wrapper: uniW }                            = makeField(tr.universityLabel, { type:"text", value: data.university  || "", placeholder:"King Abdulaziz University", maxlength:"150", autocomplete:"organization" }, "university")
-  const { wrapper: startW }                          = makeField(tr.startLabel,      { type:"text", value: data.start       || "", placeholder:"2020", maxlength:"40" },                      "start")
-  const { wrapper: endW,    input: endIn }           = makeField(tr.endLabel,        { type:"text", value: data.end         || "", placeholder:"2024", maxlength:"40" },                      "end")
-  const { wrapper: gpaW }                            = makeField(tr.gpaLabel,        { type:"text", value: data.gpa         || "", placeholder:"4.5 / 5.0", maxlength:"40" },                 "gpa")
+  const { wrapper: degreeW }                         = makeField(tr.degreeLabel,     { type:"text", value: data.degree      || "", placeholder:"B.Sc. Computer Science", maxlength: EDU.degree.max },    "degree")
+  const { wrapper: uniW }                            = makeField(tr.universityLabel, { type:"text", value: data.university  || "", placeholder:"King Abdulaziz University", maxlength: EDU.university.max, autocomplete:"organization" }, "university")
+  const { wrapper: startW }                          = makeField(tr.startLabel,      { type:"text", value: data.start       || "", placeholder:"2020", maxlength: EDU.start.max },                      "start")
+  const { wrapper: endW,    input: endIn }           = makeField(tr.endLabel,        { type:"text", value: data.end         || "", placeholder:"2024", maxlength: EDU.end.max },                      "end")
+  const { wrapper: gpaW }                            = makeField(tr.gpaLabel,        { type:"text", value: data.gpa         || "", placeholder:"4.5 / 5.0", maxlength: EDU.gpa.max },                 "gpa")
 
   const isCurrent = data.current === true || data.end === "Present"
   const currentChk = makeCurrentCheckbox(tr.currentLabel, endIn, isCurrent)
@@ -199,17 +206,17 @@ export function createExperience(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("experience", tr.experienceCardTitle)
 
-  const { wrapper: titleW }                    = makeField(tr.jobTitleLabel, { type:"text", value: data.title   || "", placeholder:"Frontend Developer", maxlength:"150", autocomplete:"organization-title" }, "title")
-  const { wrapper: companyW }                  = makeField(tr.companyLabel,  { type:"text", value: data.company || "", placeholder:"Acme Corp", maxlength:"150", autocomplete:"organization" },          "company")
-  const { wrapper: startW }                    = makeField(tr.startLabel,    { type:"text", value: data.start   || "", placeholder:"Jan 2022", maxlength:"40" },           "start")
-  const { wrapper: endW,     input: endIn }     = makeField(tr.endLabel,      { type:"text", value: data.end     || "", placeholder:"Present", maxlength:"40" },            "end")
+  const { wrapper: titleW }                    = makeField(tr.jobTitleLabel, { type:"text", value: data.title   || "", placeholder:"Frontend Developer", maxlength: EXP.title.max, autocomplete:"organization-title" }, "title")
+  const { wrapper: companyW }                  = makeField(tr.companyLabel,  { type:"text", value: data.company || "", placeholder:"Acme Corp", maxlength: EXP.company.max, autocomplete:"organization" },          "company")
+  const { wrapper: startW }                    = makeField(tr.startLabel,    { type:"text", value: data.start   || "", placeholder:"Jan 2022", maxlength: EXP.start.max },           "start")
+  const { wrapper: endW,     input: endIn }     = makeField(tr.endLabel,      { type:"text", value: data.end     || "", placeholder:"Present", maxlength: EXP.end.max },            "end")
 
   const { wrapper: descW, input: descIn } = makeField(tr.descLabel, {
     className: "",
     value: data.desc || "",
     placeholder: "• Developed React dashboard for 2M+ users\n• Reduced load time by 40% with code splitting",
     rows: "4",
-    maxlength: "1200",
+    maxlength: EXP.desc.max,
   }, "desc", "textarea")
 
   const isCurrent  = data.current === true || data.end === "Present"
@@ -238,18 +245,18 @@ export function createProject(data = {}, onUpdate) {
   const card = makeCard("project", tr.projectCardTitle)
 
   const { wrapper: nameW } = makeField(tr.projectNameLabel, {
-    type:"text", value: data.name || "", placeholder:"E-Commerce App", maxlength:"150"
+    type:"text", value: data.name || "", placeholder:"E-Commerce App", maxlength: PROJ.name.max
   }, "name")
 
   const { wrapper: urlW } = makeField(tr.projectUrlLabel, {
-    type:"url", value: data.url || "", placeholder:"https://github.com/...", maxlength:"300", inputmode:"url"
+    type:"url", value: data.url || "", placeholder:"https://github.com/...", maxlength: PROJ.url.max, inputmode:"url"
   }, "url")
 
   const { wrapper: descW } = makeField(tr.descLabel, {
     value: data.desc || "",
     placeholder: "Built with React, Node.js and MongoDB. Includes auth, cart, and payment.",
     rows: "3",
-    maxlength: "1000",
+    maxlength: PROJ.desc.max,
   }, "desc", "textarea")
 
   card.append(nameW, urlW, descW)
@@ -267,9 +274,9 @@ export function createCertification(data = {}, onUpdate) {
   const tr   = t()
   const card = makeCard("certification", tr.certCardTitle)
 
-  const { wrapper: nameW }   = makeField(tr.certNameLabel, { type:"text", value: data.name   || "", placeholder:"AWS Solutions Architect", maxlength:"180" }, "name")
-  const { wrapper: issuerW } = makeField(tr.issuerLabel,   { type:"text", value: data.issuer || "", placeholder:"Amazon Web Services", maxlength:"150" },      "issuer")
-  const { wrapper: dateW }   = makeField(tr.dateLabel,     { type:"text", value: data.date   || "", placeholder:"Mar 2024", maxlength:"40" },                 "date")
+  const { wrapper: nameW }   = makeField(tr.certNameLabel, { type:"text", value: data.name   || "", placeholder:"AWS Solutions Architect", maxlength: CERT.name.max }, "name")
+  const { wrapper: issuerW } = makeField(tr.issuerLabel,   { type:"text", value: data.issuer || "", placeholder:"Amazon Web Services", maxlength: CERT.issuer.max },      "issuer")
+  const { wrapper: dateW }   = makeField(tr.dateLabel,     { type:"text", value: data.date   || "", placeholder:"Mar 2024", maxlength: CERT.date.max },                 "date")
 
   const grid = makeGrid()
   grid.append(nameW, issuerW)

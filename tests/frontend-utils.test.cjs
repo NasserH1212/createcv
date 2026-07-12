@@ -15,11 +15,20 @@ function moduleUrl(source) {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 }
 
-const utilsUrl = moduleUrl(readSource("src/modules/Utils.js"))
+const schemaUrl = moduleUrl(readSource("src/modules/Schema.js"))
+const utilsUrl = moduleUrl(
+  readSource("src/modules/Utils.js").replace("./Schema.js", schemaUrl)
+)
 
 async function loadAts() {
   const source = readSource("src/modules/Ats.js")
     .replace("./Utils.js", utilsUrl)
+  return import(moduleUrl(source))
+}
+
+async function loadStorage() {
+  const source = readSource("src/modules/Storage.js")
+    .replace("./Schema.js", schemaUrl)
   return import(moduleUrl(source))
 }
 
@@ -44,6 +53,7 @@ async function loadShare() {
     .replace("./Utils.js", utilsUrl)
     .replace("./I18n.js", i18nUrl)
     .replace("./Ui.js", uiUrl)
+    .replace("./Schema.js", schemaUrl)
   return import(moduleUrl(source))
 }
 
@@ -121,7 +131,7 @@ test("storage reports outcomes and autosave flushes/cancels safely", async () =>
     removeItem(key) { values.delete(key) },
   }
 
-  const storage = await import(moduleUrl(readSource("src/modules/Storage.js")))
+  const storage = await loadStorage()
   assert.equal(storage.saveData({ name: "Saved" }), true)
 
   let current = { name: "First" }
@@ -130,19 +140,37 @@ test("storage reports outcomes and autosave flushes/cancels safely", async () =>
   autosave()
   assert.equal(autosave.flush(), true)
   assert.deepEqual(statuses, ["saving", "saved"])
-  assert.deepEqual(storage.loadData(), current)
+  assert.equal(storage.loadData().state.name, "First")
+  assert.equal(storage.loadData().migrated, false)
 
   current = { name: "Page hide" }
   autosave()
   events.dispatch("pagehide")
-  assert.deepEqual(storage.loadData(), current)
+  assert.equal(storage.loadData().state.name, "Page hide")
 
   current = { name: "Cancelled" }
   autosave()
   autosave.cancel()
   events.dispatch("pagehide")
-  assert.deepEqual(storage.loadData(), { name: "Page hide" })
+  assert.equal(storage.loadData().state.name, "Page hide")
   autosave.dispose()
+
+  // Legacy bare v3 payloads migrate transparently.
+  values.set("createcv_data_v3", JSON.stringify({ name: "Legacy", template: "executive" }))
+  const migrated = storage.loadData()
+  assert.equal(migrated.migrated, true)
+  assert.equal(migrated.state.name, "Legacy")
+  assert.equal(migrated.state.template, "executive")
+
+  // Corrupt JSON returns null instead of throwing.
+  values.set("createcv_data_v3", "{not json")
+  const originalWarn2 = console.warn
+  console.warn = () => {}
+  try {
+    assert.equal(storage.loadData(), null)
+  } finally {
+    console.warn = originalWarn2
+  }
 
   const originalWarn = console.warn
   console.warn = () => {}
@@ -159,6 +187,68 @@ test("storage reports outcomes and autosave flushes/cancels safely", async () =>
   } finally {
     console.warn = originalWarn
   }
+})
+
+test("canonical schema normalizes, clamps, and migrates consistently", async () => {
+  const Schema = await import(schemaUrl)
+
+  // Compact share keys and full keys resolve identically.
+  const fromCompact = Schema.normalizeResumeState({ n: "Sara", pt: "graduate", tmpl: "minimal" }).state
+  assert.equal(fromCompact.name, "Sara")
+  assert.equal(fromCompact.profileType, "graduate")
+  assert.equal(fromCompact.template, "minimal")
+
+  // Truncation is reported, never silent.
+  const { state, issues } = Schema.normalizeResumeState({
+    name: "x".repeat(500),
+    education: Array.from({ length: 15 }, () => ({ degree: "BSc" })),
+  })
+  assert.equal(state.name.length, Schema.LIMITS.name)
+  assert.equal(state.education.length, Schema.MAX_SECTION_ITEMS)
+  assert.ok(issues.some(i => i.code === "truncated" && i.path === "name"))
+  assert.ok(issues.some(i => i.code === "list-truncated" && i.path === "education"))
+
+  // Booleans preserved, non-booleans coerced safely.
+  const flags = Schema.normalizeResumeState({
+    experience: [{ title: "Dev", current: true }, { title: "Ops", current: "yes" }],
+  }).state
+  assert.equal(flags.experience[0].current, true)
+  assert.equal(flags.experience[1].current, false)
+
+  // Invalid enums fall back to defaults instead of leaking arbitrary values.
+  const enums = Schema.normalizeResumeState({ template: "<script>", lang: "xx", profileType: "admin" }).state
+  assert.equal(enums.template, "classic")
+  assert.equal(enums.lang, "en")
+  assert.equal(enums.profileType, "experienced")
+
+  // Unsafe project URLs are stripped and reported.
+  const urls = Schema.normalizeResumeState({
+    projects: [{ name: "P", url: "javascript:alert(1)" }, { name: "Q", url: "example.com/x" }],
+  })
+  assert.equal(urls.state.projects[0].url, "")
+  assert.equal(urls.state.projects[1].url, "https://example.com/x")
+  assert.ok(urls.issues.some(i => i.code === "unsafe-url"))
+
+  // Arabic-Indic digits count as digits for phone validation.
+  assert.equal(Schema.isValidPhone("٠٥٠١٢٣٤٥٦٧"), true)
+  assert.equal(Schema.isValidPhone("۰۵۰۱۲۳۴۵"), true)
+  assert.equal(Schema.isValidPhone("abc"), false)
+
+  // Envelope round trip + legacy migration.
+  const envelope = Schema.toStorageEnvelope(Schema.normalizeResumeState({ name: "Env" }).state)
+  assert.equal(envelope.v, Schema.SCHEMA_VERSION)
+  assert.equal(Schema.migrateStoredData(envelope).migrated, false)
+  assert.equal(Schema.migrateStoredData({ name: "Old" }).migrated, true)
+  assert.equal(Schema.migrateStoredData("garbage"), null)
+
+  // Future versions degrade gracefully instead of destroying data.
+  const future = Schema.migrateStoredData({ v: 99, data: { name: "Future" } })
+  assert.equal(future.state.name, "Future")
+  assert.ok(future.issues.some(i => i.code === "newer-version"))
+
+  // escapeHtml is attribute-safe (quotes escaped).
+  const { escapeHtml } = await import(utilsUrl)
+  assert.equal(escapeHtml(`a"b'c<d>&`), "a&quot;b&#39;c&lt;d&gt;&amp;")
 })
 
 test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
@@ -189,9 +279,10 @@ test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
 
   global.window.location.search = parsed.search
   const decoded = share.decodeShareLink()
-  assert.equal(decoded.n, state.name)
-  assert.equal(decoded.proj[0].url, "https://example.com/work")
-  assert.equal(decoded.proj[1].url, "")
+  assert.equal(decoded.name, state.name)
+  assert.equal(decoded.projects[0].url, "https://example.com/work")
+  assert.equal(decoded.projects[1].url, "")
+  assert.equal(decoded.education[0].current, false)
   assert.equal(global.__shareToasts.length, 0)
 })
 
@@ -213,7 +304,7 @@ test("share decoder safely supports legacy base64 and rejects bad data", async (
   }
   assert.match(legacyBase64, /\+/)
   global.window.location.search = `?cv=${legacyBase64}`
-  assert.match(share.decodeShareLink().n, /^سارة/)
+  assert.match(share.decodeShareLink().name, /^سارة/)
 
   const originalError = console.error
   console.error = () => {}

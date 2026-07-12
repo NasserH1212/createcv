@@ -6,19 +6,24 @@
 
 "use strict"
 
+import { normalizeResumeState, migrateStoredData, toStorageEnvelope } from "./Schema.js"
+
 const STORAGE_KEY    = "createcv_data_v3"
+const BACKUP_KEY     = "createcv_backup_v1"
 const AUTOSAVE_DELAY = 5000 // 5 seconds — decoupled from live preview
 const activeAutosaves = new Set()
 
 /**
- * Serializes and saves the given data to localStorage.
- * Silently catches errors (private browsing, storage full, etc.).
+ * Normalizes and saves the given state to localStorage inside the
+ * versioned envelope. Returns whether the write actually succeeded —
+ * callers must not show a success message on false.
  * @param {object} data
- * @returns {boolean} Whether the data was persisted successfully.
+ * @returns {boolean}
  */
 export function saveData(data) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    const { state } = normalizeResumeState(data)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toStorageEnvelope(state)))
     return true
   } catch (err) {
     console.warn("[Storage] Save failed:", err.message)
@@ -27,17 +32,61 @@ export function saveData(data) {
 }
 
 /**
- * Loads and parses data from localStorage.
- * Returns null if no data exists or parsing fails.
- * @returns {object|null}
+ * Loads, migrates, and normalizes stored data.
+ * Handles the v4 envelope, bare legacy objects, and corrupt JSON.
+ *
+ * @returns {{ state: object, issues: Array, migrated: boolean } | null}
+ *   null when nothing usable is stored.
  */
 export function loadData() {
+  let raw
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    return JSON.parse(raw)
+    raw = localStorage.getItem(STORAGE_KEY)
   } catch (err) {
     console.warn("[Storage] Load failed:", err.message)
+    return null
+  }
+  if (!raw) return null
+
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch (err) {
+    console.warn("[Storage] Stored data is corrupt:", err.message)
+    return null
+  }
+
+  return migrateStoredData(parsed)
+}
+
+/**
+ * Keeps one last-known-good copy before a destructive or AI-driven
+ * replacement, so "Clear all" or a bad AI apply is recoverable.
+ * @param {object} data — canonical state to back up
+ * @returns {boolean}
+ */
+export function backupData(data) {
+  try {
+    const { state } = normalizeResumeState(data)
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(toStorageEnvelope(state)))
+    return true
+  } catch (err) {
+    console.warn("[Storage] Backup failed:", err.message)
+    return false
+  }
+}
+
+/**
+ * Restores the last backup, if one exists.
+ * @returns {{ state: object, issues: Array, migrated: boolean } | null}
+ */
+export function loadBackup() {
+  try {
+    const raw = localStorage.getItem(BACKUP_KEY)
+    if (!raw) return null
+    return migrateStoredData(JSON.parse(raw))
+  } catch (err) {
+    console.warn("[Storage] Backup load failed:", err.message)
     return null
   }
 }

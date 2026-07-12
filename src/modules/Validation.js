@@ -9,6 +9,7 @@
 
 import { safeHttpUrl } from "./Utils.js"
 import { currentLang } from "./I18n.js"
+import { isValidEmail, isValidPhone } from "./Schema.js"
 
 const FIELD_RULES = {
   fullName: "required",
@@ -44,8 +45,8 @@ function ruleError(input, rule) {
   const value = input.value.trim()
   if (rule === "required") return value ? "" : message("required")
   if (!value) return ""
-  if (rule === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u.test(value) ? "" : message("email")
-  if (rule === "phone") return value.replace(/\D/g, "").length >= 7 ? "" : message("phone")
+  if (rule === "email") return isValidEmail(value) ? "" : message("email")
+  if (rule === "phone") return isValidPhone(value) ? "" : message("phone")
   if (rule === "url") return safeHttpUrl(value) ? "" : message("url")
   return ""
 }

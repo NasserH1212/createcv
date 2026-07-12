@@ -12,6 +12,7 @@
 "use strict"
 
 import { $id, $all, debounce, splitComma } from "./modules/Utils.js"
+import { normalizeResumeState, hasResumeContent } from "./modules/Schema.js"
 import { t, currentLang, setLang }       from "./modules/I18n.js"
 import { showToast, showConfirm, updateATSBar } from "./modules/Ui.js"
 import { saveData, loadData, clearData, createAutosave } from "./modules/Storage.js"
@@ -384,47 +385,27 @@ function updateThemeControl() {
  * @param {object} data
  */
 function restoreState(data, onCardChange = handleStateMutation) {
-  // Normalize share link compressed keys to full keys
-  const norm = {
-    name:     data.name     ?? data.n  ?? "",
-    role:     data.role     ?? data.r  ?? "",
-    email:    data.email    ?? data.e  ?? "",
-    phone:    data.phone    ?? data.p  ?? "",
-    location: data.location ?? data.l  ?? "",
-    linkedin: data.linkedin ?? data.li ?? "",
-    github:   data.github   ?? data.g  ?? "",
-    summary:  data.summary  ?? data.s  ?? "",
-    skills:   data.skills   ?? data.sk ?? "",
-    profileType: data.profileType ?? data.pt ?? "experienced",
-    template: data.template ?? data.tmpl ?? "classic",
-    lang:     data.lang     ?? "en",
-  }
+  // One normalization path for stored data, share links, and legacy shapes.
+  const { state: norm, issues } = normalizeResumeState(data)
+  if (issues.length) console.warn("[Restore] Data adjusted during normalization:", issues)
 
   const simpleKeys = ["name","role","email","phone","location","linkedin","github","summary","skills"]
   simpleKeys.forEach(key => {
     if (inputs[key] && norm[key]) inputs[key].value = norm[key]
   })
-  if (inputs.profileType && norm.profileType) inputs.profileType.value = norm.profileType
+  if (inputs.profileType) inputs.profileType.value = norm.profileType
 
-  if (templateSelect && norm.template) {
+  if (templateSelect) {
     templateSelect.value = norm.template
     applyTemplate(norm.template)
   }
-  if (norm.lang) applyTranslation(norm.lang)
+  applyTranslation(norm.lang)
 
-  // Education (full key or share-link compressed key)
-  const asArray = value => Array.isArray(value) ? value.slice(0, 20) : []
-  const eduData  = asArray(data.education      ?? data.edu)
-  const expData  = asArray(data.experience     ?? data.exp)
-  const projData = asArray(data.projects       ?? data.proj)
-  const certData = asArray(data.certifications ?? data.cert)
-  const langData = asArray(data.languages      ?? data.langs ?? data.languagesData)
-
-  eduData.forEach(item  => createEducation(item, onCardChange))
-  expData.forEach(item  => createExperience(item, onCardChange))
-  projData.forEach(item => createProject(item, onCardChange))
-  certData.forEach(item => createCertification(item, onCardChange))
-  langData.forEach(l    => createLanguageItem(l.language, l.level, onCardChange))
+  norm.education.forEach(item      => createEducation(item, onCardChange))
+  norm.experience.forEach(item     => createExperience(item, onCardChange))
+  norm.projects.forEach(item       => createProject(item, onCardChange))
+  norm.certifications.forEach(item => createCertification(item, onCardChange))
+  norm.languages.forEach(l         => createLanguageItem(l.language, l.level, onCardChange))
 }
 
 // ─── Mobile Preview Toggle ────────────────────────────────────────────────────
@@ -579,19 +560,11 @@ function initSharedViewActions() {
     leaveSharedView()
     clearEditorFields()
     const saved = loadData()
-    if (saved) restoreState(saved, handleStateMutation)
+    if (saved) restoreState(saved.state, handleStateMutation)
     updateSummaryCounter()
     updateAll()
     showToast(t().toastOwnResumeRestored, "info")
   })
-}
-
-function hasResumeContent(state) {
-  return Boolean(
-    state.name?.trim() || state.role?.trim() || state.summary?.trim() || state.skills?.trim() ||
-    state.education?.length || state.experience?.length || state.projects?.length ||
-    state.certifications?.length || state.languages?.length
-  )
 }
 
 function addCard(createCard) {
@@ -716,7 +689,8 @@ function init() {
   } else {
     const saved = loadData()
     if (saved) {
-      restoreState(saved, handleStateMutation)
+      restoreState(saved.state, handleStateMutation)
+      if (saved.migrated) saveData(saved.state) // persist the upgraded shape once
     } else if (!hasCompletedOnboarding()) {
       initOnboarding({
         onComplete(data) {
