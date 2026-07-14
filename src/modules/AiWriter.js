@@ -136,6 +136,7 @@ export function createAiWriteButton(descTextarea, context = {}) {
       <div class="ai-spinner" aria-hidden="true"></div>
       <span>${escapeHtml(tr.aiWriteLoading)}</span>
     </div>
+    <div class="ai-write-message hidden" role="status" aria-live="polite" aria-atomic="true"></div>
     <div class="ai-write-result hidden" role="region" aria-live="polite" aria-atomic="true"
          aria-label="${escapeHtml(tr.aiWriteBtn)}" aria-hidden="true" tabindex="-1"></div>
   `
@@ -145,6 +146,34 @@ export function createAiWriteButton(descTextarea, context = {}) {
   // inside an HTML attribute. This also protects legacy/shared resume titles.
   const initialJobTitle = form.querySelector('[data-ai="jobTitle"]')
   if (initialJobTitle) initialJobTitle.value = titleInput?.value || ""
+
+  const setState = (state, { message = "", tone = "info" } = {}) => {
+    const fields = form.querySelector(".ai-write-fields")
+    const actions = form.querySelector(".ai-write-actions")
+    const loading = form.querySelector(".ai-write-loading")
+    const result = form.querySelector(".ai-write-result")
+    const status = form.querySelector(".ai-write-message")
+    const generate = form.querySelector(".ai-write-generate")
+    const closed = state === "closed"
+    const editing = ["editing", "needs_input", "error"].includes(state)
+    form.dataset.state = state
+    form.classList.toggle("hidden", closed)
+    form.setAttribute("aria-hidden", String(closed))
+    form.setAttribute("aria-busy", String(state === "loading"))
+    btn.classList.toggle("hidden", !closed)
+    btn.setAttribute("aria-expanded", String(!closed))
+    fields?.classList.toggle("hidden", !editing)
+    actions?.classList.toggle("hidden", !editing)
+    loading?.classList.toggle("hidden", state !== "loading")
+    loading?.setAttribute("aria-hidden", String(state !== "loading"))
+    result?.classList.toggle("hidden", state !== "result")
+    result?.setAttribute("aria-hidden", String(state !== "result"))
+    status?.classList.toggle("hidden", !message)
+    status?.classList.toggle("ai-write-message--error", tone === "error")
+    if (status) status.textContent = message
+    if (generate) generate.disabled = state === "loading"
+  }
+  setState("closed")
 
   // ─── Event Handlers ──────────────────────────────────────
 
@@ -159,25 +188,20 @@ export function createAiWriteButton(descTextarea, context = {}) {
     if (jtInput && titleInput?.value && !jtInput.value) {
       jtInput.value = titleInput.value
     }
-    form.classList.remove("hidden")
-    form.setAttribute("aria-hidden", "false")
-    btn.classList.add("hidden")
-    btn.setAttribute("aria-expanded", "true")
+    setState("editing")
     form.querySelector('[data-ai="jobTitle"]')?.focus()
   })
 
   // Cancel
   form.querySelector(".ai-write-cancel")?.addEventListener("click", () => {
-    form.classList.add("hidden")
-    form.setAttribute("aria-hidden", "true")
-    btn.classList.remove("hidden")
-    btn.setAttribute("aria-expanded", "false")
+    cancelRequest(WRITE_KEY, "Writer closed")
+    setState("closed")
     btn.focus()
   })
 
   // Generate
   form.querySelector(".ai-write-generate")?.addEventListener("click", () => {
-    handleGenerate(form, descTextarea, counter, btn)
+    handleGenerate(form, descTextarea, counter, setState)
   })
 
   return container
@@ -185,11 +209,12 @@ export function createAiWriteButton(descTextarea, context = {}) {
 
 // ─── Generate Handler ────────────────────────────────────────────────────────
 
-async function handleGenerate(form, descTextarea, counter, mainBtn) {
+async function handleGenerate(form, descTextarea, counter, setState) {
   const tr = t()
   const jobTitle    = form.querySelector('[data-ai="jobTitle"]')?.value?.trim()
   const achievement = form.querySelector('[data-ai="achievement"]')?.value?.trim()
   const years       = form.querySelector('[data-ai="years"]')?.value?.trim()
+  const existingDescription = descTextarea.value.trim()
 
   if (!jobTitle) {
     showToast(tr.aiWriteJobTitle, "warn")
@@ -197,83 +222,59 @@ async function handleGenerate(form, descTextarea, counter, mainBtn) {
     return
   }
 
-  const loading  = form.querySelector(".ai-write-loading")
   const result   = form.querySelector(".ai-write-result")
-  const actions  = form.querySelector(".ai-write-actions")
-  const fields   = form.querySelector(".ai-write-fields")
-  const generateBtn = form.querySelector(".ai-write-generate")
-
-  if (generateBtn) generateBtn.disabled = true
-
-  // Show loading
-  form.setAttribute("aria-busy", "true")
-  loading?.classList.remove("hidden")
-  loading?.setAttribute("aria-hidden", "false")
-  actions?.classList.add("hidden")
-  actions?.setAttribute("aria-hidden", "true")
-  fields?.classList.add("hidden")
-  fields?.setAttribute("aria-hidden", "true")
-  result?.classList.add("hidden")
-  result?.setAttribute("aria-hidden", "true")
-  requestAnimationFrame(() => loading?.focus({ preventScroll: true }))
-
-  const restoreForm = () => {
-    loading?.classList.add("hidden")
-    loading?.setAttribute("aria-hidden", "true")
-    actions?.classList.remove("hidden")
-    actions?.setAttribute("aria-hidden", "false")
-    fields?.classList.remove("hidden")
-    fields?.setAttribute("aria-hidden", "false")
-    form.setAttribute("aria-busy", "false")
-  }
+  setState("loading")
+  requestAnimationFrame(() => form.querySelector(".ai-write-loading")?.focus({ preventScroll: true }))
 
   try {
     const { data } = await postJson(WRITE_KEY, {
       lang: currentLang,
-      descInput: { jobTitle, achievement, years },
+      descInput: { jobTitle, existingDescription, achievement, years },
     }, { key: WRITE_KEY })
 
-    const bullets = data.bullets || []
+    const bullets = Array.isArray(data.bullets) ? data.bullets : []
 
     // The card may have been removed while the request was pending —
     // don't render into a detached DOM and don't charge the daily quota.
     if (!descTextarea.isConnected || !form.isConnected) return
 
-    if (data.mode === "demo") {
-      showToast(tr.aiWriteDemo, "info", 6000)
+    if (descTextarea.value.trim() !== existingDescription) {
+      setState("editing", { message: tr.aiWriteStale })
+      return
     }
 
-    if (!bullets.length) {
-      throw new Error("Empty response")
+    if (data.state === "needs_input") {
+      setState("needs_input", { message: data.message || tr.aiWriteNeedsInput })
+      return
     }
+
+    if (data.state !== "ready" || !bullets.length) throw new Error("Invalid Writer response")
 
     // Quota is only consumed for a result the user can actually use.
+    renderResult(result, bullets, form, descTextarea, setState)
+    if (!result?.querySelector(".ai-write-use") || !result.querySelector(".ai-write-retry")) {
+      throw new Error("Writer result controls are unavailable")
+    }
+    setState("result")
     incrementUsage()
     updateCounter(counter, getRemainingUses())
 
-    loading?.classList.add("hidden")
-    loading?.setAttribute("aria-hidden", "true")
-    form.setAttribute("aria-busy", "false")
-    renderResult(result, bullets, form, descTextarea, mainBtn)
-
   } catch (err) {
     if (err.code === "REQUEST_CANCELLED" || err.code === "REQUEST_IN_PROGRESS") {
-      if (form.isConnected) restoreForm()
+      if (form.isConnected && form.dataset.state !== "closed") setState("editing")
       return
     }
     console.error("[AiWriter]", err.code ?? "", err.message)
     if (!form.isConnected) return
-    restoreForm()
+    setState("error", { message: tr.aiWriteError, tone: "error" })
     showToast(err.status === 429 ? err.message : tr.aiWriteError, "error", 5000)
     requestAnimationFrame(() => form.querySelector(".ai-write-generate")?.focus())
-  } finally {
-    if (generateBtn) generateBtn.disabled = false
   }
 }
 
 // ─── Result Renderer ─────────────────────────────────────────────────────────
 
-function renderResult(resultEl, bullets, form, descTextarea, mainBtn) {
+function renderResult(resultEl, bullets, form, descTextarea, setState) {
   const tr = t()
 
   const bulletsHtml = bullets
@@ -287,8 +288,6 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn) {
       <button type="button" class="btn btn-soft btn-sm ai-write-retry">${escapeHtml(tr.aiWriteRetry)}</button>
     </div>
   `
-  resultEl.classList.remove("hidden")
-  resultEl.setAttribute("aria-hidden", "false")
   requestAnimationFrame(() => resultEl.focus({ preventScroll: true }))
 
   // "Use This" — insert bullets into textarea
@@ -298,13 +297,7 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn) {
     descTextarea.dispatchEvent(new Event("input", { bubbles: true }))
 
     // Close form
-    form.classList.add("hidden")
-    form.setAttribute("aria-hidden", "true")
-    form.setAttribute("aria-busy", "false")
-    resultEl.classList.add("hidden")
-    resultEl.setAttribute("aria-hidden", "true")
-    mainBtn.classList.remove("hidden")
-    mainBtn.setAttribute("aria-expanded", "false")
+    setState("closed")
 
     showToast(t().aiWriteUse, "success", 1500)
     descTextarea.focus({ preventScroll: true })
@@ -316,15 +309,7 @@ function renderResult(resultEl, bullets, form, descTextarea, mainBtn) {
       showToast(t().aiWriteLimitReached, "warn")
       return
     }
-    resultEl.classList.add("hidden")
-    resultEl.setAttribute("aria-hidden", "true")
-    const fields = form.querySelector(".ai-write-fields")
-    const actions = form.querySelector(".ai-write-actions")
-    fields?.classList.remove("hidden")
-    fields?.setAttribute("aria-hidden", "false")
-    actions?.classList.remove("hidden")
-    actions?.setAttribute("aria-hidden", "false")
-    form.setAttribute("aria-busy", "false")
+    setState("editing")
     form.querySelector('[data-ai="jobTitle"]')?.focus({ preventScroll: true })
   })
 }

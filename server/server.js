@@ -73,6 +73,17 @@ const ANALYSIS_OUTPUT_SCHEMA = Object.freeze({
   required: ["overallScore", "scoreComment", "strengths", "improvements", "atsIssues", "suggestions", "rewrites"],
 })
 
+const DESCRIPTION_OUTPUT_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    state: { type: "string", description: "Use ready only with grounded bullets; otherwise use needs_input." },
+    bullets: { type: "array", description: "Grounded resume bullets, or an empty array for needs_input.", items: { type: "string" } },
+    message: { type: "string", description: "A request for missing factual details when state is needs_input; otherwise empty." },
+  },
+  required: ["state", "bullets", "message"],
+})
+
 function inlineScriptHashes(htmlPath) {
   try {
     const html = fs.readFileSync(htmlPath, "utf8")
@@ -237,21 +248,15 @@ function analysisStub(lang) {
   }
 }
 
-function descriptionStub(input, lang) {
+function descriptionStub(lang) {
   const isAr = lang === "ar"
   return {
     mode: "demo",
-    bullets: isAr
-      ? [
-          `نفّذ [مسؤولية أو مشروعاً موثقاً] بصفته ${input.jobTitle} وحقق [نتيجة موثقة]`,
-          "تعاون مع [الفريق أو أصحاب المصلحة] لتنفيذ [إجراء أو نتيجة موثقة]",
-          "حسّن [عملية أو نظاماً] بمقدار [مقياس موثق]",
-        ]
-      : [
-          `Delivered [verified responsibility or project] as ${input.jobTitle}, resulting in [verified outcome]`,
-          "Collaborated with [team or stakeholders] to deliver [verified action or result]",
-          "Improved [process or system] by [verified metric or clear evidence]",
-        ],
+    state: "needs_input",
+    bullets: [],
+    message: isAr
+      ? "اقتراحات الذكاء الاصطناعي المباشرة غير متاحة حالياً. احتفظ بوصفك الحالي وأضف تفاصيل واقعية محددة قبل المحاولة لاحقاً."
+      : "Live AI writing is not available right now. Keep your current description and add specific verified details before trying again later.",
   }
 }
 
@@ -389,20 +394,56 @@ function createApp(options = {}) {
     const raw = requiredObject(req.body, "descInput")
     const input = {
       jobTitle: boundedString(raw.jobTitle, { field: "descInput.jobTitle", max: 120, min: 1, required: true }),
+      existingDescription: boundedString(raw.existingDescription, { field: "descInput.existingDescription", max: 2000 }),
       achievement: boundedString(raw.achievement, { field: "descInput.achievement", max: 300 }),
       years: boundedString(raw.years, { field: "descInput.years", max: 10 }),
     }
-    if (!config.anthropicApiKey) return res.json(descriptionStub(input, lang))
+    if (!config.anthropicApiKey) return res.json(descriptionStub(lang))
+    if (!input.existingDescription && !input.achievement) {
+      return res.json({
+        mode: "live",
+        state: "needs_input",
+        bullets: [],
+        message: lang === "ar"
+          ? "أضف وصفاً حالياً أو إنجازاً حقيقياً ومحدداً حتى يمكن إنشاء نقاط موثقة."
+          : "Add an existing description or one specific verified achievement so grounded bullets can be written.",
+      })
+    }
 
     const prompt = promptEnvelope({
       task: "factual resume experience bullet writing",
       lang,
-      data: input,
-      instructions: "Write 3-4 concise ATS-friendly bullets. Use only supplied facts. Use [verified detail] placeholders for missing evidence.",
-      outputShape: '{"bullets":[""]}',
+      data: {
+        sourceFacts: {
+          existingDescription: input.existingDescription,
+          achievement: input.achievement,
+        },
+        contextOnly: { jobTitle: input.jobTitle, years: input.years },
+      },
+      instructions: [
+        "Use only facts explicitly stated in sourceFacts. Context-only fields are not evidence of any responsibility, technology, achievement, outcome, date, metric, employer, team, or scope.",
+        "Return ready with 1-5 concise grounded bullets only when sourceFacts are sufficient.",
+        "Otherwise return needs_input with no bullets and a clear request for the missing factual details.",
+        "Never invent, infer, or add facts. Never use bracketed placeholders. Do not repeat the existing description unchanged.",
+      ].join(" "),
+      outputShape: '{"state":"ready|needs_input","bullets":[""],"message":""}',
     })
-    const text = await provider.request({ ...prompt, maxTokens: 500, signal: req.aiContext.signal })
-    return res.json(normalizeDescription(parseModelJson(text)))
+    const providerResult = await provider.request({
+      ...prompt,
+      maxTokens: 500,
+      signal: req.aiContext.signal,
+      outputSchema: DESCRIPTION_OUTPUT_SCHEMA,
+      disableThinking: true,
+      includeMetadata: true,
+    })
+    try {
+      return res.json(normalizeDescription(parseModelJson(providerResult.text), input))
+    } catch (error) {
+      if (isAppError(error)) {
+        error.diagnostics = Object.freeze({ ...providerResult.diagnostics, stage: "writer_output_validation" })
+      }
+      throw error
+    }
   }))
 
   app.post("/api/generate-onboarding", ...aiMiddleware, asyncRoute(async (req, res) => {

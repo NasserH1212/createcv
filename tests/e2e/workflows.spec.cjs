@@ -305,7 +305,7 @@ test("removing an experience destination cancels a pending AI writer result with
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ mode: "demo", bullets: ["Safe generated result"] }),
+      body: JSON.stringify({ mode: "live", state: "ready", bullets: ["Safe generated result"], message: "" }),
     }).catch(() => {})
   })
 
@@ -324,6 +324,91 @@ test("removing an experience destination cancels a pending AI writer result with
   await expect.poll(() => page.evaluate(() => localStorage.getItem("cv_ai_writes"))).toBeNull()
   await page.locator("#addExperienceBtn").click()
   await expect(page.locator('.item-card[data-type="experience"] .ai-write-counter')).toContainText("3/3")
+})
+
+test("AI Writer states recover from cancel, needs-input, HTTP failure, and success", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#addExperienceBtn").click()
+  const card = page.locator('.item-card[data-type="experience"]')
+  await card.locator('[data-field="title"]').fill("Engineer")
+  await card.locator('[data-field="desc"]').fill("Built a verified customer portal.")
+
+  await card.locator(".ai-write-btn").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "editing")
+  await card.locator(".ai-write-cancel").click()
+  await expect(card.locator(".ai-write-btn")).toBeVisible()
+  await expect(card.locator(".ai-write-form")).toBeHidden()
+
+  let mode = "needs_input"
+  await page.route("**/api/generate-description", route => {
+    if (mode === "error") return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: "AI_PROVIDER_REFUSED", error: "Unable to write." }) })
+    if (mode === "ready") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "ready", bullets: ["Built a verified customer portal."], message: "" }) })
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "needs_input", bullets: [], message: "Add one verified outcome." }) })
+  })
+
+  await card.locator(".ai-write-btn").click()
+  await card.locator(".ai-write-generate").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "needs_input")
+  await expect(card.locator(".ai-write-message")).toContainText("Add one verified outcome")
+  await expect(card.locator(".ai-write-counter")).toContainText("3/3")
+  await expect(card.locator(".ai-write-generate")).toBeEnabled()
+
+  mode = "error"
+  await card.locator(".ai-write-generate").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "error")
+  await expect(card.locator(".ai-write-message")).toBeVisible()
+  await expect(card.locator(".ai-write-counter")).toContainText("3/3")
+  await expect(card.locator(".ai-write-generate")).toBeEnabled()
+
+  mode = "ready"
+  await card.locator(".ai-write-generate").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "result")
+  await expect(card.locator(".ai-write-use")).toBeVisible()
+  await expect(card.locator(".ai-write-retry")).toBeVisible()
+  await expect(card.locator(".ai-write-counter")).toContainText("2/3")
+  await card.locator(".ai-write-retry").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "editing")
+  await card.locator(".ai-write-generate").click()
+  await card.locator(".ai-write-use").click()
+  await expect(card.locator('[data-field="desc"]')).toHaveValue(/Built a verified customer portal/u)
+  await expect(card.locator(".ai-write-btn")).toBeVisible()
+})
+
+test("AI Writer render failure and stale response do not consume allowance", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#addExperienceBtn").click()
+  const card = page.locator('.item-card[data-type="experience"]')
+  const desc = card.locator('[data-field="desc"]')
+  await card.locator('[data-field="title"]').fill("Engineer")
+  await desc.fill("Built a verified portal.")
+  let delayed = false
+  await page.route("**/api/generate-description", async route => {
+    if (delayed) await new Promise(resolve => setTimeout(resolve, 500))
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "ready", bullets: ["Built and maintained a verified portal."], message: "" }) })
+  })
+
+  await card.locator(".ai-write-btn").click()
+  await page.evaluate(() => {
+    const result = document.querySelector('.item-card[data-type="experience"] .ai-write-result')
+    Object.defineProperty(result, "innerHTML", { configurable: true, set() { throw new Error("simulated render failure") } })
+  })
+  await card.locator(".ai-write-generate").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "error")
+  await expect(card.locator(".ai-write-counter")).toContainText("3/3")
+  await expect(card.locator(".ai-write-generate")).toBeEnabled()
+
+  await page.reload()
+  await page.locator("#addExperienceBtn").click()
+  const activeCard = page.locator('.item-card[data-type="experience"]')
+  await activeCard.locator('[data-field="title"]').fill("Engineer")
+  await activeCard.locator('[data-field="desc"]').fill("Built a verified portal.")
+  delayed = true
+  await activeCard.locator(".ai-write-btn").click()
+  await activeCard.locator(".ai-write-generate").click()
+  await activeCard.locator('[data-field="desc"]').fill("User edited this description while waiting.")
+  await expect(activeCard.locator(".ai-write-form")).toHaveAttribute("data-state", "editing")
+  await expect(activeCard.locator(".ai-write-counter")).toContainText("3/3")
+  await expect(activeCard.locator(".ai-write-message")).toBeVisible()
 })
 
 test("mobile preview is an accessible dialog with readable zoom controls", async ({ page }) => {

@@ -71,10 +71,65 @@ function normalizeAnalysis(data) {
   }
 }
 
-function normalizeDescription(data) {
+function comparableText(value) {
+  return String(value || "")
+    .toLocaleLowerCase("en")
+    .replace(/^[\s\u2022*-]+/gu, "")
+    .replace(/[^\p{L}\p{N}%]+/gu, " ")
+    .trim()
+    .replace(/\s+/gu, " ")
+}
+
+function factTokens(value) {
+  const ignored = new Set(["with", "from", "that", "this", "have", "using", "used", "work", "role", "years", "year"])
+  return new Set(comparableText(value).split(" ").filter(token => token.length >= 4 && !ignored.has(token)))
+}
+
+function numericClaims(value) {
+  return new Set(String(value || "").match(/\p{N}+(?:[.,]\p{N}+)*(?:\s*%)?/gu) || [])
+}
+
+function normalizeDescription(data, source = {}) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
+  }
+  const state = string(data.state, 20, { required: true })
+  const message = string(data.message, 300)
   const bullets = strings(data.bullets, { maxItems: 5, maxLength: 300 })
-  if (!bullets.length) throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
-  return { mode: "live", bullets }
+  if (state === "needs_input") {
+    if (!message || bullets.length) throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
+    return { mode: "live", state, message, bullets: [] }
+  }
+  if (state !== "ready" || !bullets.length) {
+    throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
+  }
+
+  const facts = `${source.existingDescription || ""}\n${source.achievement || ""}`.trim()
+  if (!facts) throw new AppError(502, "AI_PROVIDER_UNGROUNDED_RESPONSE", "The AI provider returned an unsupported response.")
+  const sourceComparable = comparableText(source.existingDescription)
+  const existingLines = new Set(String(source.existingDescription || "").split(/\r?\n/u).map(comparableText).filter(Boolean))
+  const sourceTokens = factTokens(facts)
+  const sourceNumbers = numericClaims(facts)
+  const seen = new Set()
+  for (const bullet of bullets) {
+    if (/\[[^\]\r\n]{1,100}\]/u.test(bullet)) {
+      throw new AppError(502, "AI_PROVIDER_PLACEHOLDER_RESPONSE", "The AI provider returned an unusable response.")
+    }
+    const comparable = comparableText(bullet)
+    if (!comparable || seen.has(comparable)) {
+      throw new AppError(502, "AI_PROVIDER_DUPLICATE_RESPONSE", "The AI provider returned an unusable response.")
+    }
+    seen.add(comparable)
+    if (comparable === sourceComparable || existingLines.has(comparable)) {
+      throw new AppError(502, "AI_PROVIDER_UNCHANGED_RESPONSE", "The AI provider returned no usable changes.")
+    }
+    const hasSourceEvidence = [...factTokens(bullet)].some(token => sourceTokens.has(token))
+    const unsupportedNumber = [...numericClaims(bullet)].some(number => !sourceNumbers.has(number))
+    if (!hasSourceEvidence || unsupportedNumber) {
+      throw new AppError(502, "AI_PROVIDER_UNGROUNDED_RESPONSE", "The AI provider returned an unsupported response.")
+    }
+  }
+  return { mode: "live", state, message: "", bullets }
 }
 
 function normalizeOnboarding(data) {

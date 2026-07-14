@@ -382,11 +382,137 @@ test("onboarding, optimization, and tailoring validate live provider output", as
   }
 })
 
+test("Writer uses provider-compatible structured output and verified source facts", async () => {
+  let providerRequest
+  const fixture = await startIsolated({
+    fetchImpl: async (_url, options) => {
+      providerRequest = JSON.parse(options.body)
+      return providerResponse({
+        state: "ready",
+        bullets: ["Built a customer portal serving two million users.", "Improved portal performance by 40 percent."],
+        message: "",
+      })
+    },
+  })
+  try {
+    const existingDescription = "Built a customer portal for two million users."
+    const achievement = "Improved portal performance by 40 percent."
+    const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+      lang: "en", descInput: { jobTitle: "Engineer", existingDescription, achievement, years: "3" },
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.state, "ready")
+    assert.equal(body.bullets.length, 2)
+    assert.deepEqual(providerRequest.thinking, { type: "disabled" })
+    assert.equal(providerRequest.output_config.format.type, "json_schema")
+    assert.equal("temperature" in providerRequest, false)
+    assert.equal("top_p" in providerRequest, false)
+    assert.equal("top_k" in providerRequest, false)
+    const user = providerRequest.messages[0].content
+    assert.match(user, /Built a customer portal for two million users/u)
+    assert.match(user, /Improved portal performance by 40 percent/u)
+    assert.match(user, /"contextOnly"/u)
+
+    const allowed = new Set(["type", "description", "properties", "required", "additionalProperties", "items"])
+    const validateSchema = (schema, path = "schema") => {
+      for (const key of Object.keys(schema)) assert.equal(allowed.has(key), true, `${path}.${key}`)
+      for (const [name, child] of Object.entries(schema.properties || {})) validateSchema(child, `${path}.properties.${name}`)
+      if (schema.items) validateSchema(schema.items, `${path}.items`)
+    }
+    validateSchema(providerRequest.output_config.format.schema)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("Writer returns needs_input without calling Claude when verified facts are absent", async () => {
+  let providerCalls = 0
+  const fixture = await startIsolated({ fetchImpl: async () => { providerCalls += 1; return providerResponse({}) } })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+      lang: "en", descInput: { jobTitle: "Engineer", years: "3" },
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.state, "needs_input")
+    assert.deepEqual(body.bullets, [])
+    assert.ok(body.message)
+    assert.equal(providerCalls, 0)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("Writer rejects placeholder, duplicate, unchanged, empty, and detectably ungrounded output", async () => {
+  const source = "Built a customer portal and improved response time."
+  const cases = [
+    [{ state: "ready", bullets: ["Built [verified outcome] for customers."], message: "" }, "AI_PROVIDER_PLACEHOLDER_RESPONSE"],
+    [{ state: "ready", bullets: ["Built a customer portal.", "Built a customer portal."], message: "" }, "AI_PROVIDER_DUPLICATE_RESPONSE"],
+    [{ state: "ready", bullets: [source], message: "" }, "AI_PROVIDER_UNCHANGED_RESPONSE"],
+    [{ state: "ready", bullets: [], message: "" }, "AI_PROVIDER_INVALID_RESPONSE"],
+    [{ state: "ready", bullets: ["Built a customer portal that improved response time by 75%."], message: "" }, "AI_PROVIDER_UNGROUNDED_RESPONSE"],
+    [{ state: "unknown", bullets: ["Built a customer portal."], message: "" }, "AI_PROVIDER_INVALID_RESPONSE"],
+  ]
+  for (const [index, [output, code]] of cases.entries()) {
+    const fixture = await startIsolated({ fetchImpl: async () => providerResponse(output, 200, { requestId: `req_writer_${index}` }) })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+        lang: "en", descInput: { jobTitle: "Engineer", existingDescription: source, achievement: `case ${index}` },
+      })
+      assert.equal(response.status, 502)
+      assert.equal((await response.json()).code, code)
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
+test("Writer safely handles refusal, truncation, malformed envelope, and empty provider output", async () => {
+  const cases = [
+    [() => providerResponse({}, 200, { stopReason: "refusal" }), "AI_PROVIDER_REFUSED"],
+    [() => providerResponse({}, 200, { stopReason: "max_tokens" }), "AI_PROVIDER_TRUNCATED"],
+    [() => new Response(JSON.stringify({ content: [] }), { status: 200 }), "AI_PROVIDER_INVALID_RESPONSE"],
+    [() => providerResponse(null, 200, { content: [] }), "AI_PROVIDER_EMPTY_RESPONSE"],
+  ]
+  for (const [makeResponse, code] of cases) {
+    const fixture = await startIsolated({ fetchImpl: async () => makeResponse() })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+        lang: "en", descInput: { jobTitle: "Engineer", achievement: "Built a verified portal" },
+      })
+      assert.equal(response.status, 502)
+      assert.equal((await response.json()).code, code)
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
+test("Writer validation diagnostics never log secrets, source facts, prompts, or generated output", async () => {
+  const logs = []
+  const fixture = await startIsolated({
+    logger: { info() {}, warn() {}, error(event) { logs.push(event) } },
+    fetchImpl: async () => providerResponse({ state: "ready", bullets: ["Invented 99% private output"], message: "" }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+      lang: "en", descInput: { jobTitle: "Private Role", existingDescription: "Private verified source fact" },
+    })
+    assert.equal(response.status, 502)
+    const serialized = JSON.stringify(logs)
+    assert.doesNotMatch(serialized, /test-only-key|Private Role|Private verified source fact|Invented 99% private output|sourceFacts/u)
+    assert.match(serialized, /writer_output_validation/u)
+  } finally {
+    await fixture.close()
+  }
+})
+
 test("configured provider failures return structured 502 responses on every AI route", async () => {
   const fixture = await startIsolated({ fetchImpl: async () => providerResponse("private provider body", 500) })
   const requests = [
     ["/api/analyze-resume", { lang: "en", resumeData: SAMPLE_RESUME }],
-    ["/api/generate-description", { lang: "en", descInput: { jobTitle: "Engineer" } }],
+    ["/api/generate-description", { lang: "en", descInput: { jobTitle: "Engineer", achievement: "Built a verified service" } }],
     ["/api/generate-onboarding", { lang: "en", onboardingData: { role: "Engineer", profileType: "experienced" } }],
     ["/api/optimize-resume", { lang: "en", resumeData: SAMPLE_RESUME, jobDescription: "Seeking a designer with research experience." }],
     ["/api/tailor-resume", { lang: "en", resumeData: SAMPLE_RESUME, jobDescription: "Seeking a designer with research experience." }],
@@ -453,10 +579,10 @@ test("identical concurrent AI submissions are rejected without a second provider
     fetchImpl: async () => {
       providerCalls += 1
       await providerResult
-      return providerResponse({ bullets: ["Delivered a verified result"] })
+      return providerResponse({ state: "ready", bullets: ["Delivered a verified result"], message: "" })
     },
   })
-  const body = { lang: "en", descInput: { jobTitle: "Engineer" } }
+  const body = { lang: "en", descInput: { jobTitle: "Engineer", achievement: "Delivered a verified result" } }
   const headers = { Cookie: "createcv_anon=abcdefghijklmnop1234567890" }
 
   try {
@@ -491,7 +617,7 @@ test("disconnecting the HTTP client aborts the upstream provider signal", async 
   })
 
   try {
-    const payload = JSON.stringify({ lang: "en", descInput: { jobTitle: "Engineer" } })
+    const payload = JSON.stringify({ lang: "en", descInput: { jobTitle: "Engineer", achievement: "Built a verified service" } })
     const request = http.request(`${fixture.baseUrl}/api/generate-description`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) },
