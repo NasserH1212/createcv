@@ -95,12 +95,15 @@ function normalizeDescription(data, source = {}) {
   }
   const state = string(data.state, 20, { required: true })
   const message = string(data.message, 300)
-  const bullets = strings(data.bullets, { maxItems: 5, maxLength: 300 })
+  if (!Array.isArray(data.bullets) || data.bullets.length > 5) {
+    throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
+  }
+  const bullets = data.bullets.map(item => string(item, 300))
   if (state === "needs_input") {
     if (!message || bullets.length) throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
     return { mode: "live", state, message, bullets: [] }
   }
-  if (state !== "ready" || !bullets.length) {
+  if (state !== "ready") {
     throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
   }
 
@@ -111,25 +114,31 @@ function normalizeDescription(data, source = {}) {
   const sourceTokens = factTokens(facts)
   const sourceNumbers = numericClaims(facts)
   const seen = new Set()
+  const usableBullets = []
   for (const bullet of bullets) {
-    if (/\[[^\]\r\n]{1,100}\]/u.test(bullet)) {
-      throw new AppError(502, "AI_PROVIDER_PLACEHOLDER_RESPONSE", "The AI provider returned an unusable response.")
-    }
     const comparable = comparableText(bullet)
-    if (!comparable || seen.has(comparable)) {
-      throw new AppError(502, "AI_PROVIDER_DUPLICATE_RESPONSE", "The AI provider returned an unusable response.")
-    }
+    if (!comparable || seen.has(comparable)) continue
     seen.add(comparable)
-    if (comparable === sourceComparable || existingLines.has(comparable)) {
-      throw new AppError(502, "AI_PROVIDER_UNCHANGED_RESPONSE", "The AI provider returned no usable changes.")
-    }
+    if (/\[[^\]\r\n]{1,100}\]/u.test(bullet)) continue
+    if (comparable === sourceComparable || existingLines.has(comparable)) continue
     const hasSourceEvidence = [...factTokens(bullet)].some(token => sourceTokens.has(token))
     const unsupportedNumber = [...numericClaims(bullet)].some(number => !sourceNumbers.has(number))
     if (!hasSourceEvidence || unsupportedNumber) {
       throw new AppError(502, "AI_PROVIDER_UNGROUNDED_RESPONSE", "The AI provider returned an unsupported response.")
     }
+    usableBullets.push(bullet)
   }
-  return { mode: "live", state, message: "", bullets }
+  if (!usableBullets.length) {
+    return {
+      mode: "live",
+      state: "needs_input",
+      message: source.lang === "ar"
+        ? "لم يضف الاقتراح شيئاً جديداً. أضف إنجازاً موثقاً مختلفاً أو تفاصيل أكثر تحديداً."
+        : "The suggestion did not add anything new. Add a different verified achievement or more specific details.",
+      bullets: [],
+    }
+  }
+  return { mode: "live", state, message: "", bullets: usableBullets }
 }
 
 function normalizeOnboarding(data) {

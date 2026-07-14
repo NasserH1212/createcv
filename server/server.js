@@ -424,7 +424,9 @@ function createApp(options = {}) {
         "Use only facts explicitly stated in sourceFacts. Context-only fields are not evidence of any responsibility, technology, achievement, outcome, date, metric, employer, team, or scope.",
         "Return ready with 1-5 concise grounded bullets only when sourceFacts are sufficient.",
         "Otherwise return needs_input with no bullets and a clear request for the missing factual details.",
-        "Never invent, infer, or add facts. Never use bracketed placeholders. Do not repeat the existing description unchanged.",
+        "Never invent, infer, or add facts. Never use bracketed placeholders.",
+        "Do not repeat any existing bullet. Return only materially new bullets based on the supplied achievement.",
+        "Do not rewrite the entire existing description unless explicitly requested.",
       ].join(" "),
       outputShape: '{"state":"ready|needs_input","bullets":[""],"message":""}',
     })
@@ -437,7 +439,7 @@ function createApp(options = {}) {
       includeMetadata: true,
     })
     try {
-      return res.json(normalizeDescription(parseModelJson(providerResult.text), input))
+      return res.json(normalizeDescription(parseModelJson(providerResult.text), { ...input, lang }))
     } catch (error) {
       if (isAppError(error)) {
         error.diagnostics = Object.freeze({ ...providerResult.diagnostics, stage: "writer_output_validation" })

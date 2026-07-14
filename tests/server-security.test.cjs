@@ -444,27 +444,98 @@ test("Writer returns needs_input without calling Claude when verified facts are 
   }
 })
 
-test("Writer rejects placeholder, duplicate, unchanged, empty, and detectably ungrounded output", async () => {
-  const source = "Built a customer portal and improved response time."
-  const cases = [
-    [{ state: "ready", bullets: ["Built [verified outcome] for customers."], message: "" }, "AI_PROVIDER_PLACEHOLDER_RESPONSE"],
-    [{ state: "ready", bullets: ["Built a customer portal.", "Built a customer portal."], message: "" }, "AI_PROVIDER_DUPLICATE_RESPONSE"],
-    [{ state: "ready", bullets: [source], message: "" }, "AI_PROVIDER_UNCHANGED_RESPONSE"],
-    [{ state: "ready", bullets: [], message: "" }, "AI_PROVIDER_INVALID_RESPONSE"],
-    [{ state: "ready", bullets: ["Built a customer portal that improved response time by 75%."], message: "" }, "AI_PROVIDER_UNGROUNDED_RESPONSE"],
-    [{ state: "unknown", bullets: ["Built a customer portal."], message: "" }, "AI_PROVIDER_INVALID_RESPONSE"],
+test("Writer filters unchanged and duplicate bullets while retaining materially new grounded bullets", async () => {
+  const existingDescription = "Built a customer portal.\nImproved payment reliability."
+  const achievement = "Reduced checkout abandonment by 18% by simplifying the payment flow."
+  const fixture = await startIsolated({
+    fetchImpl: async () => providerResponse({
+      state: "ready",
+      bullets: [
+        "Built a customer portal.",
+        "Improved payment reliability.",
+        "Reduced checkout abandonment by 18% by simplifying the payment flow.",
+        "Reduced checkout abandonment by 18% by simplifying the payment flow.",
+      ],
+      message: "",
+    }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+      lang: "en", descInput: { jobTitle: "Engineer", existingDescription, achievement },
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), {
+      mode: "live",
+      state: "ready",
+      message: "",
+      bullets: ["Reduced checkout abandonment by 18% by simplifying the payment flow."],
+    })
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("Writer maps unchanged, duplicate, empty, and placeholder-only output to needs_input", async () => {
+  const source = "Built a customer portal.\nImproved response time."
+  const outputs = [
+    ["Built a customer portal.", "Improved response time."],
+    ["Built a customer portal.", "Built a customer portal.", ""],
+    ["Built [verified outcome] for customers."],
+    [],
   ]
-  for (const [index, [output, code]] of cases.entries()) {
-    const fixture = await startIsolated({ fetchImpl: async () => providerResponse(output, 200, { requestId: `req_writer_${index}` }) })
+  for (const bullets of outputs) {
+    const fixture = await startIsolated({ fetchImpl: async () => providerResponse({ state: "ready", bullets, message: "" }) })
     try {
       const response = await postJson(fixture.baseUrl, "/api/generate-description", {
-        lang: "en", descInput: { jobTitle: "Engineer", existingDescription: source, achievement: `case ${index}` },
+        lang: "en", descInput: { jobTitle: "Engineer", existingDescription: source },
       })
-      assert.equal(response.status, 502)
-      assert.equal((await response.json()).code, code)
+      assert.equal(response.status, 200)
+      const body = await response.json()
+      assert.equal(body.state, "needs_input")
+      assert.deepEqual(body.bullets, [])
+      assert.match(body.message, /did not add anything new/u)
     } finally {
       await fixture.close()
     }
+  }
+})
+
+test("Writer rejects detectably ungrounded bullets and unsupported numeric claims", async () => {
+  const cases = [
+    "Managed warehouse logistics.",
+    "Built a customer portal that improved response time by 75%.",
+  ]
+  for (const bullet of cases) {
+    const fixture = await startIsolated({ fetchImpl: async () => providerResponse({ state: "ready", bullets: [bullet], message: "" }) })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+        lang: "en",
+        descInput: {
+          jobTitle: "Engineer",
+          existingDescription: "Built a customer portal and improved response time.",
+          achievement: "Reduced checkout abandonment by 18% by simplifying the payment flow.",
+        },
+      })
+      assert.equal(response.status, 502)
+      assert.equal((await response.json()).code, "AI_PROVIDER_UNGROUNDED_RESPONSE")
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
+test("Writer rejects unknown structured output states", async () => {
+  const fixture = await startIsolated({
+    fetchImpl: async () => providerResponse({ state: "unknown", bullets: ["Built a customer portal."], message: "" }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+      lang: "en", descInput: { jobTitle: "Engineer", existingDescription: "Built a customer portal." },
+    })
+    assert.equal(response.status, 502)
+    assert.equal((await response.json()).code, "AI_PROVIDER_INVALID_RESPONSE")
+  } finally {
+    await fixture.close()
   }
 })
 
