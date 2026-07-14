@@ -95,7 +95,7 @@ function readConfig(env = process.env) {
   if (!host || /[\r\n]/u.test(host)) {
     throw new AppError(500, "INVALID_CONFIGURATION", "Invalid HOST.", { expose: false })
   }
-  const anthropicModel = String(env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514").trim()
+  const anthropicModel = String(env.ANTHROPIC_MODEL || "claude-sonnet-5").trim()
   if (!/^[A-Za-z0-9._:-]{1,120}$/u.test(anthropicModel)) {
     throw new AppError(500, "INVALID_CONFIGURATION", "Invalid ANTHROPIC_MODEL.", { expose: false })
   }

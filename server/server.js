@@ -30,6 +30,49 @@ const VERSION = "3.0.0"
 const PUBLIC_DIR = path.join(__dirname, "..", "public")
 const SRC_DIR = path.join(__dirname, "..", "src")
 
+const ANALYSIS_OUTPUT_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    overallScore: { type: "number", description: "Score from 0 through 100; the server validates this range." },
+    scoreComment: { type: "string", description: "Concise score explanation; the server enforces a 300-character limit." },
+    strengths: {
+      type: "array",
+      description: "At most 8 grounded strengths; the server validates count and length limits.",
+      items: { type: "string" },
+    },
+    improvements: {
+      type: "array",
+      description: "At most 8 grounded improvements; the server validates count and length limits.",
+      items: { type: "string" },
+    },
+    atsIssues: {
+      type: "array",
+      description: "At most 8 ATS issues; the server validates count and length limits.",
+      items: { type: "string" },
+    },
+    suggestions: {
+      type: "array",
+      description: "At most 8 factual suggestions; the server validates count and length limits.",
+      items: { type: "string" },
+    },
+    rewrites: {
+      type: "array",
+      description: "At most 8 factual rewrites; the server validates count and length limits.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          original: { type: "string" },
+          improved: { type: "string" },
+        },
+        required: ["original", "improved"],
+      },
+    },
+  },
+  required: ["overallScore", "scoreComment", "strengths", "improvements", "atsIssues", "suggestions", "rewrites"],
+})
+
 function inlineScriptHashes(htmlPath) {
   try {
     const html = fs.readFileSync(htmlPath, "utf8")
@@ -312,11 +355,33 @@ function createApp(options = {}) {
       task: "ATS resume analysis and factual rewriting",
       lang,
       data: { resume: aiResume },
-      instructions: "Identify concrete strengths, problems, ATS issues, and copy-ready factual rewrites. Preserve every fact.",
+      instructions: [
+        "Identify concrete strengths, problems, ATS issues, and copy-ready factual rewrites. Preserve every fact.",
+        "Ground every finding in the submitted resume and inspect existing achievements before suggesting improvements.",
+        "If the resume already contains measurable achievements, explicitly recognize them as strengths and do not recommend adding measurable achievements generally.",
+        "Never fabricate facts, skills, metrics, companies, dates, qualifications, responsibilities, or outcomes.",
+      ].join(" "),
       outputShape: '{"overallScore":0,"scoreComment":"","strengths":[],"improvements":[],"atsIssues":[],"suggestions":[],"rewrites":[{"original":"","improved":""}]}',
     })
-    const text = await provider.request({ ...prompt, maxTokens: 1500, signal: req.aiContext.signal })
-    return res.json(normalizeAnalysis(parseModelJson(text)))
+    const providerResult = await provider.request({
+      ...prompt,
+      maxTokens: 1500,
+      signal: req.aiContext.signal,
+      outputSchema: ANALYSIS_OUTPUT_SCHEMA,
+      disableThinking: true,
+      includeMetadata: true,
+    })
+    try {
+      return res.json(normalizeAnalysis(parseModelJson(providerResult.text)))
+    } catch (error) {
+      if (isAppError(error)) {
+        error.diagnostics = Object.freeze({
+          ...providerResult.diagnostics,
+          stage: "structured_output_validation",
+        })
+      }
+      throw error
+    }
   }))
 
   app.post("/api/generate-description", ...aiMiddleware, asyncRoute(async (req, res) => {
@@ -473,6 +538,7 @@ function createApp(options = {}) {
     }
 
     const { status, payload } = toErrorPayload(normalized, req.requestId)
+    if (normalized.retryAfter) res.setHeader("Retry-After", normalized.retryAfter)
     logger.error({
       event: "request_error",
       code: payload.code,
@@ -480,6 +546,7 @@ function createApp(options = {}) {
       requestId: req.requestId,
       method: req.method,
       path: req.path,
+      ...(normalized.diagnostics || {}),
     })
     return res.status(status).json(payload)
   })

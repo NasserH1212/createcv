@@ -42,13 +42,22 @@ const SAMPLE_RESUME = Object.freeze({
   languages: [{ language: "Arabic", level: "Native" }],
 })
 
-function providerResponse(modelJson, status = 200) {
+function providerResponse(modelJson, status = 200, options = {}) {
   const payload = status === 200
-    ? { content: [{ type: "text", text: typeof modelJson === "string" ? modelJson : JSON.stringify(modelJson) }] }
-    : modelJson
+    ? {
+        type: "message",
+        role: "assistant",
+        content: options.content || [{ type: "text", text: typeof modelJson === "string" ? modelJson : JSON.stringify(modelJson) }],
+        stop_reason: options.stopReason || "end_turn",
+      }
+    : options.errorPayload || { type: "error", error: { type: options.errorType || "api_error", message: "private provider failure" } }
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "request-id": options.requestId || "req_test_safe",
+      ...(options.retryAfter ? { "retry-after": options.retryAfter } : {}),
+    },
   })
 }
 
@@ -109,12 +118,182 @@ test("live analysis uses a system prompt and excludes direct identifiers", async
     assert.equal((await response.json()).mode, "live")
     assert.match(providerRequest.system, /untrusted user data/i)
     assert.equal(providerRequest.messages[0].role, "user")
+    assert.equal(providerRequest.model, "claude-sonnet-5")
+    assert.deepEqual(providerRequest.thinking, { type: "disabled" })
+    assert.equal(providerRequest.output_config.format.type, "json_schema")
+    assert.equal(providerRequest.output_config.format.schema.additionalProperties, false)
+    const allowedProviderSchemaKeywords = new Set([
+      "type", "description", "properties", "required", "additionalProperties", "items",
+    ])
+    const assertProviderSchemaCompatible = (schema, path = "schema") => {
+      assert.ok(schema && typeof schema === "object" && !Array.isArray(schema), `${path} must be a schema object`)
+      for (const key of Object.keys(schema)) {
+        assert.equal(allowedProviderSchemaKeywords.has(key), true, `unsupported provider schema keyword at ${path}.${key}`)
+      }
+      for (const [name, child] of Object.entries(schema.properties || {})) {
+        assertProviderSchemaCompatible(child, `${path}.properties.${name}`)
+      }
+      if (schema.items) assertProviderSchemaCompatible(schema.items, `${path}.items`)
+    }
+    assertProviderSchemaCompatible(providerRequest.output_config.format.schema)
+    assert.equal("temperature" in providerRequest, false)
+    assert.equal("top_p" in providerRequest, false)
+    assert.equal("top_k" in providerRequest, false)
 
     const sent = providerRequest.messages[0].content
     assert.doesNotMatch(sent, /Private Person|private@example\.com|966500000000|linkedin\.com|github\.com|secret\.example/u)
     assert.match(sent, /"current": true/u)
     assert.match(sent, /"certifications"/u)
     assert.equal(logs.length, 0)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("resume review recognizes existing measurable achievements and uses multiple text blocks", async () => {
+  let providerUser = ""
+  const result = {
+    overallScore: 92,
+    scoreComment: "Strong quantified impact.",
+    strengths: ["Demonstrates reach of more than 2 million users.", "Shows a verified 40% performance improvement."],
+    improvements: ["Clarify the scope of one project."],
+    atsIssues: [],
+    suggestions: [],
+    rewrites: [],
+  }
+  const serialized = JSON.stringify(result)
+  const fixture = await startIsolated({
+    fetchImpl: async (_url, options) => {
+      providerUser = JSON.parse(options.body).messages[0].content
+      return providerResponse(null, 200, { content: [
+        { type: "text", text: serialized.slice(0, 40) },
+        { type: "text", text: serialized.slice(40) },
+      ] })
+    },
+  })
+  try {
+    const resumeData = {
+      ...SAMPLE_RESUME,
+      summary: "Built products serving more than 2 million users.",
+      experience: [{ ...SAMPLE_RESUME.experience[0], desc: "Improved performance by 40%." }],
+    }
+    const response = await postJson(fixture.baseUrl, "/api/analyze-resume", { lang: "en", resumeData })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.mode, "live")
+    assert.match(body.strengths.join(" "), /2 million users/u)
+    assert.match(body.strengths.join(" "), /40%/u)
+    assert.doesNotMatch(body.improvements.join(" "), /add measurable|quantif(?:y|ied) achievements/iu)
+    assert.match(providerUser, /already contains measurable achievements/iu)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("resume review classifies malformed, empty, stopped, and schema-invalid responses", async () => {
+  const valid = {
+    overallScore: 80, scoreComment: "Grounded.", strengths: [], improvements: [], atsIssues: [], suggestions: [], rewrites: [],
+  }
+  const cases = [
+    {
+      name: "malformed provider JSON",
+      response: () => new Response("not-json", { status: 200, headers: { "request-id": "req_bad_json" } }),
+      code: "AI_PROVIDER_INVALID_RESPONSE",
+      stage: "provider_json",
+    },
+    {
+      name: "malformed envelope",
+      response: () => new Response(JSON.stringify({ content: [] }), { status: 200, headers: { "request-id": "req_bad_envelope" } }),
+      code: "AI_PROVIDER_INVALID_RESPONSE",
+      stage: "response_envelope",
+    },
+    { name: "empty content", response: () => providerResponse(null, 200, { content: [] }), code: "AI_PROVIDER_EMPTY_RESPONSE", stage: "content_blocks" },
+    { name: "max tokens", response: () => providerResponse(valid, 200, { stopReason: "max_tokens" }), code: "AI_PROVIDER_TRUNCATED", stage: "stop_reason" },
+    { name: "refusal", response: () => providerResponse(valid, 200, { stopReason: "refusal" }), code: "AI_PROVIDER_REFUSED", stage: "stop_reason" },
+    { name: "context exceeded", response: () => providerResponse(valid, 200, { stopReason: "model_context_window_exceeded" }), code: "AI_PROVIDER_CONTEXT_EXCEEDED", stage: "stop_reason" },
+    {
+      name: "unexpected content block",
+      response: () => providerResponse(null, 200, { content: [{ type: "tool_use", id: "tool_safe", name: "none", input: {} }] }),
+      code: "AI_PROVIDER_UNEXPECTED_CONTENT",
+      stage: "content_blocks",
+    },
+    {
+      name: "schema invalid",
+      response: () => providerResponse({ ...valid, overallScore: 101 }),
+      code: "AI_PROVIDER_INVALID_RESPONSE",
+      stage: "structured_output_validation",
+    },
+  ]
+
+  for (const [index, item] of cases.entries()) {
+    const logs = []
+    const fixture = await startIsolated({
+      logger: { info() {}, warn() {}, error(event) { logs.push(event) } },
+      fetchImpl: async () => item.response(),
+    })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/analyze-resume", {
+        lang: "en",
+        resumeData: { ...SAMPLE_RESUME, summary: `${SAMPLE_RESUME.summary} case ${index}` },
+      })
+      assert.equal(response.status, 502, item.name)
+      assert.equal((await response.json()).code, item.code, item.name)
+      assert.equal(logs.at(-1)?.stage, item.stage, item.name)
+      assert.ok(Object.hasOwn(logs.at(-1) || {}, "stopReason"), item.name)
+      assert.ok(Object.hasOwn(logs.at(-1) || {}, "providerHttpCategory"), item.name)
+      assert.ok(Object.hasOwn(logs.at(-1) || {}, "anthropicRequestId"), item.name)
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
+test("resume review maps Anthropic HTTP failures and preserves Retry-After safely", async () => {
+  const cases = [
+    [401, "authentication_error", "AI_PROVIDER_AUTHENTICATION_FAILED", 502],
+    [400, "invalid_request_error", "AI_PROVIDER_INVALID_REQUEST", 502],
+    [404, "not_found_error", "AI_PROVIDER_MODEL_UNAVAILABLE", 502],
+    [402, "billing_error", "AI_PROVIDER_QUOTA_EXCEEDED", 503],
+    [429, "rate_limit_error", "AI_PROVIDER_RATE_LIMITED", 429],
+    [529, "overloaded_error", "AI_PROVIDER_OVERLOADED", 503],
+  ]
+  for (const [index, [providerStatus, errorType, code, expectedStatus]] of cases.entries()) {
+    const fixture = await startIsolated({
+      fetchImpl: async () => providerResponse(null, providerStatus, {
+        errorType,
+        retryAfter: providerStatus === 429 ? "17" : "",
+        requestId: `req_http_${index}`,
+      }),
+    })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/analyze-resume", {
+        lang: "en", resumeData: { ...SAMPLE_RESUME, summary: `${SAMPLE_RESUME.summary} http ${index}` },
+      })
+      assert.equal(response.status, expectedStatus, errorType)
+      assert.equal((await response.json()).code, code, errorType)
+      if (providerStatus === 429) assert.equal(response.headers.get("retry-after"), "17")
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
+test("AI diagnostics never log credentials, prompts, resume data, or generated content", async () => {
+  const logs = []
+  const secret = "test-only-key"
+  const generated = "private generated content"
+  const fixture = await startIsolated({
+    logger: { info() {}, warn() {}, error(event) { logs.push(event) } },
+    fetchImpl: async () => providerResponse(generated),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/analyze-resume", { lang: "en", resumeData: SAMPLE_RESUME })
+    assert.equal(response.status, 502)
+    const serialized = JSON.stringify(logs)
+    assert.doesNotMatch(serialized, new RegExp(secret, "u"))
+    assert.doesNotMatch(serialized, /Private Person|private@example\.com|Product Designer|untrusted user data|private generated content/u)
+    assert.match(serialized, /structured_output_validation/u)
+    assert.match(serialized, /req_test_safe/u)
   } finally {
     await fixture.close()
   }

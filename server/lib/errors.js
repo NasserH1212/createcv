@@ -8,6 +8,8 @@ class AppError extends Error {
     this.code = code
     this.expose = options.expose !== false
     this.details = options.details
+    this.diagnostics = options.diagnostics
+    this.retryAfter = options.retryAfter
   }
 }
 
