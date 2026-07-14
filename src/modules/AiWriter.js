@@ -3,7 +3,7 @@
  *
  * Adds an inline "✦ Write with AI" button below each Experience description textarea.
  * Generates professional ATS-friendly bullet points using the server-side AI endpoint.
- * Usage is limited to 3 generations per day (stored in localStorage).
+ * Usage is limited to 3 generations during the current memory-only session.
  */
 
 "use strict"
@@ -19,7 +19,6 @@ const WRITE_KEY = "/api/generate-description"
 // ─── Daily Usage Limit ──────────────────────────────────────────────────────
 
 const MAX_DAILY = 3
-const STORAGE_KEY = "cv_ai_writes"
 let volatileUsage = { date: "", count: 0 }
 
 function todayKey() {
@@ -32,27 +31,23 @@ function todayKey() {
 
 function getUsageToday() {
   const today = todayKey()
-  const volatileCount = volatileUsage.date === today ? volatileUsage.count : 0
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return volatileCount
-    const { date, count } = JSON.parse(raw)
-    if (date !== today) return volatileCount
-    return Math.max(volatileCount, Number(count) || 0)
-  } catch { return volatileCount }
+  return volatileUsage.date === today ? volatileUsage.count : 0
 }
 
 function incrementUsage() {
   const today = todayKey()
   const count = getUsageToday() + 1
   volatileUsage = { date: today, count }
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ date: today, count }))
-  } catch {
-    // Quota persistence failing must never discard the generated text —
-    // the caller continues rendering the result regardless.
-  }
   return count
+}
+
+export function resetAiWriterState() {
+  cancelRequest(WRITE_KEY, "Resume session reset")
+  volatileUsage = { date: "", count: 0 }
+  document.querySelectorAll(".ai-write-container").forEach(container => {
+    container.querySelectorAll("input, textarea").forEach(input => { input.value = "" })
+    container.querySelector(".ai-write-result")?.replaceChildren()
+  })
 }
 
 function getRemainingUses() {
@@ -63,7 +58,7 @@ function getRemainingUses() {
 
 /**
  * Creates the AI write button and inline form for an Experience card.
- * Preview/autosave updates flow through the textarea's bubbling `input`
+ * Preview updates flow through the textarea's bubbling `input`
  * event, so no update callback is needed here.
  * @param {HTMLTextAreaElement} descTextarea — the description textarea element
  * @param {{cardEl?: HTMLElement|null, titleInput?: HTMLInputElement|null}} [context]
@@ -118,17 +113,17 @@ export function createAiWriteButton(descTextarea, context = {}) {
     <div class="ai-write-fields">
       <div class="field">
         <label for="${jobTitleId}">${escapeHtml(tr.aiWriteJobTitle)}</label>
-        <input id="${jobTitleId}" type="text" class="ai-write-input" data-ai="jobTitle" maxlength="${AI_INPUT_LIMITS.jobTitle}"
+        <input id="${jobTitleId}" type="text" class="ai-write-input" data-ai="jobTitle" maxlength="${AI_INPUT_LIMITS.jobTitle}" autocomplete="off"
                placeholder="${currentLang === "ar" ? "مثال: مهندس برمجيات" : "e.g. Software Engineer"}" />
       </div>
       <div class="field">
         <label for="${achievementId}">${escapeHtml(tr.aiWriteAchievement)}</label>
-        <input id="${achievementId}" type="text" class="ai-write-input" data-ai="achievement" maxlength="${AI_INPUT_LIMITS.achievement}"
+        <input id="${achievementId}" type="text" class="ai-write-input" data-ai="achievement" maxlength="${AI_INPUT_LIMITS.achievement}" autocomplete="off"
                placeholder="${currentLang === "ar" ? "مثال: بنيت نظام إدارة محتوى" : "e.g. Built a CMS from scratch"}" />
       </div>
       <div class="field">
         <label for="${yearsId}">${escapeHtml(tr.aiWriteYears)}</label>
-        <input id="${yearsId}" type="text" class="ai-write-input" data-ai="years" maxlength="${AI_INPUT_LIMITS.years}"
+        <input id="${yearsId}" type="text" class="ai-write-input" data-ai="years" maxlength="${AI_INPUT_LIMITS.years}" autocomplete="off"
                placeholder="${currentLang === "ar" ? "مثال: 3" : "e.g. 3"}" />
       </div>
     </div>

@@ -6,7 +6,7 @@
   <title>CreateCV | Professional ATS Resume Builder</title>
 
   <!-- Primary meta -->
-  <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, live preview, autosave, AI analysis, and a print-ready PDF workflow.">
+  <meta name="description" content="CreateCV helps you build a professional ATS-friendly resume in Arabic and English with modern templates, a private memory-only session, live preview, AI analysis, and a print-ready PDF workflow.">
   <meta name="theme-color" content="#FBF7F1">
   <meta id="robotsMeta" name="robots" content="index, follow, max-image-preview:large">
   <!-- Share links carry resume data in the URL; never leak it via Referer. -->
@@ -70,7 +70,7 @@
       "Print-ready PDF output",
       "Arabic and English Support",
       "Multiple Resume Templates",
-      "Auto-save",
+      "Memory-only resume session",
       "Share Resume Link"
     ]
   }
@@ -172,10 +172,10 @@
   <aside id="sharedViewBanner" class="shared-view-banner hidden" aria-labelledby="sharedViewTitle">
     <div>
       <strong id="sharedViewTitle">You're viewing a shared resume</strong>
-      <span id="sharedViewDescription">Your saved resume is safe and won't be replaced.</span>
+      <span id="sharedViewDescription">This shared resume is isolated from your temporary editing session.</span>
     </div>
     <div class="shared-view-actions">
-      <button type="button" id="exitSharedBtn" class="btn btn-soft"><span id="exitSharedBtnLabel">Back to my resume</span></button>
+      <button type="button" id="exitSharedBtn" class="btn btn-soft"><span id="exitSharedBtnLabel">Start an empty resume</span></button>
       <button type="button" id="makeCopyBtn" class="btn btn-primary"><span id="makeCopyBtnLabel">Make an editable copy</span></button>
     </div>
   </aside>
@@ -221,7 +221,7 @@
           </div>
           <div class="wizard-field">
             <label id="wizardLabelRole" for="wizardRole">Target Job Title</label>
-            <input id="wizardRole" type="text" placeholder="e.g. Software Engineer" maxlength="100">
+            <input id="wizardRole" type="text" placeholder="e.g. Software Engineer" maxlength="100" autocomplete="off">
           </div>
           <div class="wizard-field">
             <label id="wizardLabelProfile">I am a...</label>
@@ -267,7 +267,7 @@
             </span>
           </button>
         </div>
-        <p id="wizardPrivacyNote" class="wizard-privacy-note">Your resume stays on this device unless you choose an AI or sharing feature.</p>
+        <p id="wizardPrivacyNote" class="wizard-privacy-note">Resume editing is memory-only and is discarded when you refresh or leave, unless you explicitly use an AI or sharing feature.</p>
       </div>
 
     </div>
@@ -317,11 +317,6 @@
         </div>
       </div>
 
-      <div id="saveStatus" class="save-status" role="status" aria-live="polite">
-        <span class="save-status-dot" aria-hidden="true"></span>
-        <span id="saveStatusText">Saved locally</span>
-      </div>
-
       <div class="topbar-actions" role="toolbar" aria-label="Resume tools">
         <div class="lang-switch" role="group" aria-label="Language selection">
           <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">EN</button>
@@ -356,7 +351,6 @@
           </button>
           <div id="moreMenu" class="more-menu hidden" role="menu">
             <button type="button" id="sampleBtn" class="more-menu-item" role="menuitem"><span id="sampleMenuLabel">Load sample</span></button>
-            <button type="button" id="saveBtn"   class="more-menu-item" role="menuitem"><span id="saveMenuLabel">Save now</span></button>
             <div class="more-menu-divider"></div>
             <button type="button" id="clearBtn"  class="more-menu-item more-menu-item--danger" role="menuitem"><span id="clearMenuLabel">Clear all</span></button>
           </div>
@@ -471,7 +465,7 @@
               </div>
               <div class="field">
                 <label id="labelTargetRole" for="targetRole"><span id="labelTargetRoleText">Target Role</span> <span class="required-indicator" aria-hidden="true">*</span></label>
-                <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="requiredFieldsNote targetRoleError" maxlength="100">
+                <input id="targetRole" type="text" placeholder="e.g. Software Engineer" required aria-required="true" aria-describedby="requiredFieldsNote targetRoleError" maxlength="100" autocomplete="off">
                 <small id="targetRoleError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
@@ -486,7 +480,7 @@
               </div>
               <div class="field">
                 <label id="labelLocation" for="location">Location</label>
-                <input id="location" type="text" placeholder="Saudi Arabia" maxlength="100">
+                <input id="location" type="text" placeholder="Saudi Arabia" maxlength="100" autocomplete="address-level2">
               </div>
               <div class="field">
                 <label id="labelProfileType" for="profileType">Profile Type</label>
@@ -497,18 +491,18 @@
               </div>
               <div class="field">
                 <label id="labelLinkedin" for="linkedin">LinkedIn</label>
-                <input id="linkedin" type="url" inputmode="url" placeholder="linkedin.com/in/yourname" aria-describedby="linkedinError" maxlength="200">
+                <input id="linkedin" type="url" inputmode="url" placeholder="linkedin.com/in/yourname" aria-describedby="linkedinError" maxlength="200" autocomplete="url">
                 <small id="linkedinError" class="field-error" aria-live="polite"></small>
               </div>
               <div class="field">
                 <label id="labelGithub" for="github">GitHub / Portfolio</label>
-                <input id="github" type="url" inputmode="url" placeholder="github.com/yourname" aria-describedby="githubError" maxlength="200">
+                <input id="github" type="url" inputmode="url" placeholder="github.com/yourname" aria-describedby="githubError" maxlength="200" autocomplete="url">
                 <small id="githubError" class="field-error" aria-live="polite"></small>
               </div>
             </div>
             <div class="field">
               <label id="labelSummary" for="summary">Professional Summary</label>
-              <textarea id="summary" rows="4" maxlength="800"
+              <textarea id="summary" rows="4" maxlength="800" autocomplete="off"
                 aria-describedby="summaryHint summaryCounter"
                 placeholder="Write a concise summary about your background, strengths, and career focus."></textarea>
               <div class="field-meta">
@@ -600,7 +594,7 @@
             </div>
             <div class="field">
               <label id="labelSkills" for="skills">Skills</label>
-              <textarea id="skills" rows="2" maxlength="500" aria-describedby="skillsHint" placeholder="JavaScript, React, Node.js, Python, SQL..."></textarea>
+              <textarea id="skills" rows="2" maxlength="500" autocomplete="off" aria-describedby="skillsHint" placeholder="JavaScript, React, Node.js, Python, SQL..."></textarea>
               <small id="skillsHint">Separate each skill with a comma.</small>
             </div>
             <div class="field" role="group" aria-labelledby="labelLanguages" aria-describedby="languagesHint">
@@ -725,11 +719,11 @@
           <p id="tailorDesc" class="tailor-desc">Paste the job description below and AI will tailor your resume to match it.</p>
           <div class="field">
             <label id="tailorJobTitleLabel" for="tailorJobTitle">Job Title (optional)</label>
-            <input id="tailorJobTitle" type="text" placeholder="e.g. Senior Software Engineer" maxlength="150">
+            <input id="tailorJobTitle" type="text" placeholder="e.g. Senior Software Engineer" maxlength="150" autocomplete="off">
           </div>
           <div class="field">
             <label id="tailorJobDescLabel" for="tailorJobDesc">Job Description</label>
-            <textarea id="tailorJobDesc" rows="8" maxlength="3000" placeholder="Paste the full job description here..."></textarea>
+            <textarea id="tailorJobDesc" rows="8" maxlength="3000" placeholder="Paste the full job description here..." autocomplete="off"></textarea>
           </div>
           <button type="button" id="tailorAnalyzeBtn" class="btn btn-ai-main">
             <svg class="icon" aria-hidden="true"><use href="#i-target"/></svg>

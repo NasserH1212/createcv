@@ -68,6 +68,25 @@ export function closeTailorModal() {
   closeModal(modal, overlay, getEl.openBtn(), null)
 }
 
+export function resetJobTailorState() {
+  cancelRequest(TAILOR_KEY, "Resume session reset")
+  setTailorBusy(false)
+  focusTrap?.deactivate()
+
+  const jobTitle = getEl.jobTitle()
+  const jobDesc = getEl.jobDesc()
+  const result = getEl.result()
+  if (jobTitle) jobTitle.value = ""
+  if (jobDesc) jobDesc.value = ""
+  if (result) {
+    result.replaceChildren()
+    result.classList.add("hidden")
+  }
+  getEl.loading()?.classList.add("hidden")
+  getEl.input()?.classList.remove("hidden")
+  closeModal(getEl.modal(), getEl.overlay(), null, null)
+}
+
 function setTailorBusy(busy) {
   const analyzeBtn = getEl.analyzeBtn()
   if (analyzeBtn) analyzeBtn.disabled = busy

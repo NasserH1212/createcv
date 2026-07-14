@@ -60,6 +60,24 @@ export function closeAIPanel() {
   closeModal(panel, overlay, getEl.openBtn())
 }
 
+export function resetAIState() {
+  cancelRequest(ANALYZE_KEY, "Resume session reset")
+  setBusy(false)
+  focusTrap?.deactivate()
+
+  const loading = getEl.loading()
+  const result = getEl.result()
+  const empty = getEl.empty()
+  loading?.classList.add("hidden")
+  if (result) {
+    result.replaceChildren()
+    result.classList.add("hidden")
+    result.removeAttribute("aria-live")
+  }
+  empty?.classList.remove("hidden")
+  closeModal(getEl.panel(), getEl.overlay(), null)
+}
+
 function setBusy(busy) {
   const analyzeBtn = getEl.analyzeBtn()
   const openBtn = getEl.openBtn()

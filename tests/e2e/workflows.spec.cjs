@@ -1,13 +1,11 @@
 "use strict"
-/* global localStorage, window */
+/* global document, localStorage, window */
 
 const { test, expect } = require("@playwright/test")
 
 async function bypassOnboarding(page) {
   await page.addInitScript(() => {
     localStorage.setItem("createcv_onboarded", "1")
-    localStorage.removeItem("createcv_resume")
-    localStorage.removeItem("createcv_resume_backup")
   })
 }
 
@@ -16,6 +14,180 @@ async function openCleanApp(page) {
   await page.goto("/")
   await expect(page.locator("#mainApp")).toBeVisible()
 }
+
+const RESUME_STORAGE_KEYS = [
+  "createcv_data_v3",
+  "createcv_backup_v1",
+  "createcv_quarantine_v1",
+  "createcv_data_v2",
+  "createcv_data_v1",
+  "createcv_data",
+  "createcv_resume",
+  "createcv_resume_backup",
+  "cv_ai_writes",
+]
+
+test("startup deletes prior resume storage but preserves allowed preferences", async ({ page }) => {
+  await page.addInitScript(keys => {
+    keys.forEach(key => localStorage.setItem(key, JSON.stringify({ name: "Prior User" })))
+    localStorage.setItem("createcv_onboarded", "1")
+    localStorage.setItem("cv_lang", "en")
+    localStorage.setItem("createcv_theme", "dark")
+  }, RESUME_STORAGE_KEYS)
+  await page.goto("/")
+
+  await expect(page.locator("#fullName")).toHaveValue("")
+  const stored = await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), RESUME_STORAGE_KEYS)
+  expect(Object.values(stored)).toEqual(RESUME_STORAGE_KEYS.map(() => null))
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("createcv_onboarded"))).toBe("1")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("cv_lang"))).toBe("en")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("createcv_theme"))).toBe("dark")
+})
+
+test("refresh starts a new empty memory-only resume session", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Refresh Me")
+  await page.locator("#summary").fill("Sensitive resume content that must not survive a refresh.")
+  await page.locator("#addExperienceBtn").click()
+  await page.locator("#tailorBtn").click()
+  await page.locator("#tailorJobDesc").fill("Sensitive job description that must also be cleared on refresh.")
+
+  await page.reload()
+
+  await expect(page.locator("#fullName")).toHaveValue("")
+  await expect(page.locator("#summary")).toHaveValue("")
+  await expect(page.locator("#tailorJobDesc")).toHaveValue("")
+  await expect(page.locator('.item-card[data-type="experience"]')).toHaveCount(0)
+  const storedValues = await page.evaluate(keys => keys.map(key => localStorage.getItem(key)), RESUME_STORAGE_KEYS)
+  expect(storedValues).toEqual(RESUME_STORAGE_KEYS.map(() => null))
+})
+
+test("Clear all destroys form, dynamic, AI, and tailoring state", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Temporary Person")
+  await page.locator("#summary").fill("Temporary summary content")
+  await page.locator("#addExperienceBtn").click()
+  await page.locator("#tailorBtn").click()
+  await page.locator("#tailorJobTitle").fill("Temporary role")
+  await page.locator("#tailorJobDesc").fill("Temporary job description containing enough text")
+  await page.locator("#tailorCloseBtn").click()
+  await page.evaluate(() => {
+    document.querySelector("#aiResult").textContent = "Sensitive AI result"
+    document.querySelector("#tailorResult").textContent = "Sensitive tailoring result"
+    document.querySelector("#shareWhatsapp").href = "https://example.test/?cv=sensitive"
+    document.querySelector("#shareEmail").href = "mailto:?body=sensitive"
+    document.querySelector("#shareLinkedin").href = "https://example.test/?cv=sensitive"
+    const addButton = document.querySelector("#addExperienceBtn")
+    addButton.disabled = true
+    addButton.setAttribute("aria-disabled", "true")
+    addButton.title = "Maximum 10 items"
+  })
+
+  await page.locator("#moreMenuBtn").click()
+  await page.locator("#clearBtn").click()
+  await page.locator("#confirmOkBtn").click()
+
+  await expect(page.locator("#fullName")).toHaveValue("")
+  await expect(page.locator("#summary")).toHaveValue("")
+  await expect(page.locator("#tailorJobTitle")).toHaveValue("")
+  await expect(page.locator("#tailorJobDesc")).toHaveValue("")
+  await expect(page.locator('.item-card[data-type="experience"]')).toHaveCount(0)
+  await expect(page.locator("#aiResult")).toBeEmpty()
+  await expect(page.locator("#tailorResult")).toBeEmpty()
+  await expect(page.locator("#shareWhatsapp")).toHaveAttribute("href", "#")
+  await expect(page.locator("#shareEmail")).toHaveAttribute("href", "#")
+  await expect(page.locator("#shareLinkedin")).toHaveAttribute("href", "#")
+  await expect(page.locator("#addExperienceBtn")).toBeEnabled()
+  await expect(page.locator("#addExperienceBtn")).toHaveAttribute("aria-disabled", "false")
+  await expect(page.locator("#addExperienceBtn")).not.toHaveAttribute("title", /.+/)
+  await expect(page.locator("#aiPanel")).not.toHaveClass(/open/)
+  await expect(page.locator("#aiPanel")).toHaveAttribute("aria-hidden", "true")
+  await expect(page.locator("#aiPanel")).toHaveAttribute("inert", "")
+  await expect(page.locator("#tailorModal")).toBeHidden()
+})
+
+test("back-forward cache restoration destroys the restored resume DOM", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Cached Person")
+  await page.locator("#summary").fill("Content restored from bfcache must be destroyed.")
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new window.PageTransitionEvent("pageshow", { persisted: true }))
+  })
+
+  await expect(page.locator("#fullName")).toHaveValue("")
+  await expect(page.locator("#summary")).toHaveValue("")
+
+  await page.locator("#fullName").fill("History Person")
+  await page.goto("/privacy.html")
+  await page.goBack()
+  await expect(page.locator("#fullName")).toHaveValue("")
+})
+
+test("session reset closes sensitive dialogs and releases an interrupted onboarding flow", async ({ page }) => {
+  await page.goto("/")
+  await expect(page.locator("#onboardingOverlay")).toBeVisible()
+  await page.locator('[data-wizard-lang="en"]').click()
+  await page.locator("#wizardName").fill("Cached Wizard Person")
+  await page.locator("#wizardRole").fill("Cached Wizard Role")
+  await page.locator('[data-profile="graduate"]').click()
+  await page.locator("#wizardNextBtn").click()
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new window.PageTransitionEvent("pageshow", { persisted: true }))
+  })
+
+  await expect(page.locator("#onboardingOverlay")).toBeHidden()
+  await expect(page.locator("#wizardName")).toHaveValue("")
+  await expect(page.locator("#wizardRole")).toHaveValue("")
+  await expect(page.locator("#fullName")).toHaveValue("")
+  await expect(page.locator("#targetRole")).toHaveValue("")
+  await expect(page.locator("#profileType")).toHaveValue("experienced")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("createcv_onboarded"))).toBeNull()
+
+  await page.keyboard.press("Escape")
+  await expect(page.locator("#profileType")).toHaveValue("experienced")
+})
+
+test("session reset closes open AI, sharing, tailoring, and confirmation dialogs", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Temporary Dialog Person")
+  await page.locator("#targetRole").fill("Temporary Dialog Role")
+
+  await page.locator("#aiBtn").click()
+  await page.evaluate(() => {
+    document.querySelector("#shareBtn").click()
+    document.querySelector("#tailorBtn").click()
+  })
+  await expect(page.locator("#aiPanel")).toHaveClass(/open/)
+  await expect(page.locator("#shareModal")).toBeVisible()
+  await expect(page.locator("#tailorModal")).toBeVisible()
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new window.PageTransitionEvent("pageshow", { persisted: true }))
+  })
+
+  await expect(page.locator("#aiPanel")).not.toHaveClass(/open/)
+  await expect(page.locator("#shareModal")).toBeHidden()
+  await expect(page.locator("#tailorModal")).toBeHidden()
+  await expect(page.locator("#shareLinkInput")).toHaveValue("")
+  await expect(page.locator("#fullName")).toHaveValue("")
+
+  // A pending confirmation must resolve as cancelled; otherwise its awaiting
+  // handler could repopulate the newly-cleared session after reset.
+  await page.locator("#fullName").fill("Confirmation Race")
+  await page.locator("#moreMenuBtn").click()
+  await page.locator("#sampleBtn").click()
+  await expect(page.locator("#confirmDialog")).toBeVisible()
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new window.PageTransitionEvent("pageshow", { persisted: true }))
+  })
+
+  await expect(page.locator("#confirmDialog")).toHaveCount(0)
+  await expect(page.locator("#fullName")).toHaveValue("")
+  await expect(page.locator('.item-card[data-type="experience"]')).toHaveCount(0)
+})
 
 test("onboarding completes and preserves basic details when AI fails", async ({ page }) => {
   await page.route("**/api/generate-onboarding", route => route.fulfill({
@@ -123,6 +295,7 @@ test("shared resumes are read-only until Make Copy is explicitly chosen", async 
   await expect(page.locator(".editor-panel")).toBeVisible()
   await expect(page.locator("#fullName")).toBeEnabled()
   await expect(page.locator("#fullName")).toHaveValue("Shared Person")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("createcv_resume"))).toBeNull()
 })
 
 test("removing an experience destination cancels a pending AI writer result without charging it", async ({ page }) => {
@@ -149,6 +322,8 @@ test("removing an experience destination cancels a pending AI writer result with
   await expect(card).toHaveCount(0)
   await page.waitForTimeout(1700)
   await expect.poll(() => page.evaluate(() => localStorage.getItem("cv_ai_writes"))).toBeNull()
+  await page.locator("#addExperienceBtn").click()
+  await expect(page.locator('.item-card[data-type="experience"] .ai-write-counter')).toContainText("3/3")
 })
 
 test("mobile preview is an accessible dialog with readable zoom controls", async ({ page }) => {

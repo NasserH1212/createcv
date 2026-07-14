@@ -49,7 +49,7 @@ src/
     Schema.js         Thin re-export of ResumeSchema.mjs
     ApiClient.js      Single API gateway: timeouts, dedupe, structured errors
     StateCoordinator  Revision snapshots → AI results never clobber newer edits
-    Storage.js        Versioned envelope, verified writes, quarantine + recovery
+    Storage.js        Startup/reset cleanup for resume keys from earlier releases
     ...
 server/
   server.js        Express app (pipeline order documented in-file)
@@ -117,15 +117,18 @@ fast instead of degrading silently. API keys are never printed.
   can read the resume, and links cannot be revoked. Shared views are served
   with `X-Robots-Tag: noindex, nofollow`, a restrictive referrer policy,
   private cache-control, and open in a read-only mode that cannot touch the
-  viewer's own saved resume ("Make a copy" imports explicitly).
+  viewer's temporary editing session ("Make a copy" imports explicitly).
 - **CSP:** executable scripts are self-hosted; the static JSON-LD block is
   authorized by its SHA-256 hash. Arbitrary inline scripts and script
   attributes are blocked. Inline *style attributes* remain allowed through
   `style-src-attr 'unsafe-inline'` — the documented residual relaxation for
   the few runtime style properties.
-- **Storage:** localStorage writes are verified and rolled back on failure;
-  corrupt data is quarantined and recovered from a last-known-good backup;
-  legacy formats migrate automatically.
+- **Memory-only resume sessions:** ordinary resume editing never writes CV data
+  to localStorage, sessionStorage, IndexedDB, cookies, or the Cache API. Startup,
+  explicit reset, and browser back/forward-cache restoration destroy the active
+  resume and remove current and legacy resume-storage keys. Theme, language, and
+  completed-onboarding preferences may remain in localStorage. Refreshing or
+  reopening the builder discards unsaved resume work.
 
 ## Print / PDF
 

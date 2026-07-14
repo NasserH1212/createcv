@@ -62,22 +62,6 @@ async function loadShare() {
   return import(moduleUrl(source))
 }
 
-function createWindowEvents() {
-  const listeners = new Map()
-  return {
-    addEventListener(type, listener) {
-      if (!listeners.has(type)) listeners.set(type, new Set())
-      listeners.get(type).add(listener)
-    },
-    removeEventListener(type, listener) {
-      listeners.get(type)?.delete(listener)
-    },
-    dispatch(type) {
-      listeners.get(type)?.forEach(listener => listener({ type }))
-    },
-  }
-}
-
 test("splitComma supports Arabic and English separators", async () => {
   const { splitComma } = await import(utilsUrl)
   assert.deepEqual(
@@ -136,74 +120,38 @@ test("graduate ATS scoring replaces required experience with projects", async ()
   assert.equal(invalidContactsScore, 20)
 })
 
-test("storage reports outcomes and autosave flushes/cancels safely", async () => {
-  const events = createWindowEvents()
-  global.window = events
+test("resume storage API is deletion-only and preserves allowed preferences", async () => {
   const values = new Map()
+  values.set("createcv_data_v3", JSON.stringify({ name: "Sensitive" }))
+  values.set("createcv_backup_v1", JSON.stringify({ name: "Backup" }))
+  values.set("createcv_theme", "dark")
+  values.set("cv_lang", "ar")
+  values.set("createcv_onboarded", "1")
   global.localStorage = {
-    setItem(key, value) { values.set(key, value) },
+    setItem() { throw new Error("resume storage must never write") },
     getItem(key) { return values.get(key) ?? null },
     removeItem(key) { values.delete(key) },
   }
 
   const storage = await loadStorage()
-  assert.equal(storage.saveData({ name: "Saved" }), true)
+  assert.equal(typeof storage.saveData, "undefined")
+  assert.equal(typeof storage.loadData, "undefined")
+  assert.equal(typeof storage.createAutosave, "undefined")
+  assert.equal(storage.clearData(), true)
+  storage.RESUME_STORAGE_KEYS.forEach(key => assert.equal(values.has(key), false, key))
+  assert.equal(values.get("createcv_theme"), "dark")
+  assert.equal(values.get("cv_lang"), "ar")
+  assert.equal(values.get("createcv_onboarded"), "1")
+})
 
-  let current = { name: "First" }
-  const statuses = []
-  const autosave = storage.createAutosave(() => current, status => statuses.push(status))
-  autosave()
-  assert.equal(autosave.flush(), true)
-  assert.deepEqual(statuses, ["saving", "saved"])
-  assert.equal(storage.loadData().state.name, "First")
-  assert.equal(storage.loadData().migrated, false)
+test("session reset invalidates value-identical async snapshots", async () => {
+  const coordinator = await import(moduleUrl(readSource("src/modules/StateCoordinator.js")))
+  const state = { summary: "", skills: "" }
+  const snapshot = coordinator.captureResumeSnapshot(state, ["summary", "skills"])
 
-  current = { name: "Page hide" }
-  autosave()
-  events.dispatch("pagehide")
-  assert.equal(storage.loadData().state.name, "Page hide")
-
-  current = { name: "Cancelled" }
-  autosave()
-  autosave.cancel()
-  events.dispatch("pagehide")
-  assert.equal(storage.loadData().state.name, "Page hide")
-  autosave.dispose()
-
-  // Legacy bare v3 payloads migrate transparently.
-  values.set("createcv_data_v3", JSON.stringify({ name: "Legacy", template: "executive" }))
-  const migrated = storage.loadData()
-  assert.equal(migrated.migrated, true)
-  assert.equal(migrated.state.name, "Legacy")
-  assert.equal(migrated.state.template, "executive")
-
-  // Corrupt primary JSON is quarantined and recovered from last-known-good.
-  values.set("createcv_data_v3", "{not json")
-  const originalWarn2 = console.warn
-  console.warn = () => {}
-  try {
-    const recovered = storage.loadData()
-    assert.equal(recovered.recovered, true)
-    assert.equal(recovered.state.name, "First")
-  } finally {
-    console.warn = originalWarn2
-  }
-
-  const originalWarn = console.warn
-  console.warn = () => {}
-  try {
-    global.localStorage.setItem = () => { throw new Error("blocked") }
-    const failedStatuses = []
-    const failed = storage.createAutosave(() => ({ name: "Nope" }), status => failedStatuses.push(status))
-    failed()
-    assert.equal(failed.flush(), false)
-    assert.deepEqual(failedStatuses, ["saving", "error"])
-    assert.equal(failedStatuses.includes("saved"), false)
-    failed.dispose()
-    assert.equal(storage.saveData({ name: "Nope" }), false)
-  } finally {
-    console.warn = originalWarn
-  }
+  assert.deepEqual(coordinator.getSnapshotConflicts(snapshot, state), [])
+  coordinator.resetResumeStateCoordinator()
+  assert.deepEqual(coordinator.getSnapshotConflicts(snapshot, state), ["summary", "skills"])
 })
 
 test("canonical schema normalizes, clamps, and migrates consistently", async () => {

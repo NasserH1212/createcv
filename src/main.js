@@ -4,7 +4,7 @@
  * Wires all modules together. This file should remain thin:
  * - Import modules
  * - Initialize event listeners
- * - Orchestrate data flow between form → preview → storage
+ * - Orchestrate data flow between form → preview → session cleanup
  *
  * No business logic lives here. Each module owns its domain.
  */
@@ -15,19 +15,21 @@ import { $id, $all, debounce, splitComma } from "./modules/Utils.js"
 import { normalizeResumeState, hasResumeContent } from "./modules/Schema.js"
 import { t, currentLang, setLang }       from "./modules/I18n.js"
 import { showToast, showConfirm, updateATSBar, openModal, closeModal, createFocusTrap } from "./modules/Ui.js"
-import { saveData, loadDataResult, clearData, createAutosave, backupData } from "./modules/Storage.js"
-import { postJson, cancelRequest } from "./modules/ApiClient.js"
+import { clearData } from "./modules/Storage.js"
+import { postJson, cancelRequest, cancelAllRequests } from "./modules/ApiClient.js"
 import {
   markResumeChanged,
   captureResumeSnapshot,
   getSnapshotConflicts,
+  resetResumeStateCoordinator,
 } from "./modules/StateCoordinator.js"
-import { renderFullPreview }             from "./modules/Preview.js"
+import { renderFullPreview, invalidatePreviewCache } from "./modules/Preview.js"
 import { calculateATSScore }             from "./modules/Ats.js"
 import { exportPDF }                     from "./modules/Pdf.js"
-import { initAIPanel, analyzeResume, closeAIPanel } from "./modules/Ai.js"
+import { initAIPanel, analyzeResume, closeAIPanel, resetAIState } from "./modules/Ai.js"
 import { initShare, decodeShareLink }    from "./modules/Share.js"
-import { initJobTailor, tailorResume, closeTailorModal } from "./modules/JobTailor.js"
+import { initJobTailor, tailorResume, closeTailorModal, resetJobTailorState } from "./modules/JobTailor.js"
+import { resetAiWriterState } from "./modules/AiWriter.js"
 import { hasCompletedOnboarding, initOnboarding } from "./modules/Onboarding.js"
 import { getTheme, initTheme }           from "./modules/Theme.js"
 import { initValidation, validateExportReadiness, resetValidationState } from "./modules/Validation.js"
@@ -185,7 +187,6 @@ function updateProgressBar(state) {
 /**
  * Main render cycle: collect state → render preview → update ATS bar → update progress.
  * Called on every user input (debounced).
- * Autosave is decoupled and runs on its own timer.
  */
 function updateAll() {
   const state = getState()
@@ -199,41 +200,12 @@ function updateAll() {
 // next frame so typing never forces mid-frame layout.
 const updateAllDebounced = debounce(() => requestAnimationFrame(updateAll), 120)
 
-// ─── Autosave (decoupled from preview) ───────────────────────────────────────
-// Saves every 5 seconds after last change — not on every keypress.
-
-function updateSaveStatus(status = "saved") {
-  const container = $id("saveStatus")
-  const label = $id("saveStatusText")
-  if (!container || !label) return
-
-  const tr = t()
-  const labels = {
-    saving: tr.saveStatusSaving,
-    saved:  tr.saveStatusSaved,
-    error:  tr.saveStatusError,
-    shared: tr.saveStatusShared,
-  }
-
-  container.dataset.status = status
-  label.textContent = labels[status] ?? labels.saved
-}
-
-const autosave = createAutosave(getState, updateSaveStatus)
-
-function scheduleAutosave() {
-  if (isSharedView) return
-  updateSaveStatus("saving")
-  autosave()
-}
-
 function handleStateMutation(changedPaths = ["*"]) {
   const paths = Array.isArray(changedPaths) ? changedPaths : ["*"]
   markResumeChanged(paths)
   cancelRequest("/api/analyze-resume", "Resume changed")
   cancelRequest("/api/tailor-resume", "Resume changed")
   updateAllDebounced()
-  scheduleAutosave()
 }
 
 // ─── Template ─────────────────────────────────────────────────────────────────
@@ -277,7 +249,7 @@ function applyTranslation(lang) {
     "cvProjectsHeading","cvSkillsHeading","cvCertificationsHeading","cvLanguagesHeading",
     "aiPanelTitle","aiLoadingText","aiEmptyText","aiEmptyDescription",
     "tailorActionLabel","shareActionLabel","aiActionLabel","exportActionLabel",
-    "sampleMenuLabel","saveMenuLabel","clearMenuLabel",
+    "sampleMenuLabel","clearMenuLabel",
     "sharedViewTitle","sharedViewDescription","wizardPrivacyNote",
     "skipLinkLabel","exitSharedBtnLabel","makeCopyBtnLabel",
     "previewZoomOutLabel","previewZoomInLabel",
@@ -412,7 +384,6 @@ function applyTranslation(lang) {
     mobilePreviewLabel.textContent = mobilePreviewVisible ? tr.previewToggleHide : tr.previewToggleShow
   }
   applyPreviewZoom(previewZoom)
-  updateSaveStatus($id("saveStatus")?.dataset.status || "saved")
 }
 
 function updateThemeControl() {
@@ -429,7 +400,7 @@ function updateThemeControl() {
 // ─── Data Load/Restore ────────────────────────────────────────────────────────
 
 /**
- * Restores state from a saved data object (localStorage or share link).
+ * Restores state from an explicit share-link payload.
  * @param {object} data
  */
 function restoreState(data, onCardChange = handleStateMutation) {
@@ -600,10 +571,9 @@ async function handleOnboardingAI(data) {
   // silently overwrite text the user typed while waiting.
   const starterSnapshot = captureResumeSnapshot(getState(), ["summary", "skills"])
 
-  // Persist the non-AI onboarding answers before starting the network call.
+  // Record the non-AI onboarding changes before starting the network call.
   markResumeChanged(["name", "role", "profileType", "lang"])
   updateAll()
-  scheduleAutosave()
 
   try {
     const { data: result } = await postJson("/api/generate-onboarding", {
@@ -624,7 +594,6 @@ async function handleOnboardingAI(data) {
 
     updateSummaryCounter()
     updateAll()
-    scheduleAutosave()
 
     if (skippedAny) {
       showToast(t().onboardingAiSkipped, "info", 6000)
@@ -636,6 +605,7 @@ async function handleOnboardingAI(data) {
     }
 
   } catch (err) {
+    if (err?.code === "REQUEST_CANCELLED") return
     console.error("[Onboarding AI]", err)
     updateAll()
     showToast(t().toastAnalysisError, "error")
@@ -652,7 +622,6 @@ function handleOnboardingScratch(data) {
   applyTranslation(lang)
 
   updateAll()
-  scheduleAutosave()
   showToast(lang === "ar" ? "مرحباً! ابدأ بملء بياناتك" : "Welcome! Start filling in your details.", "success")
 }
 
@@ -668,6 +637,92 @@ function clearEditorFields() {
     })
 }
 
+/**
+ * Finishes an open onboarding flow without retaining its form/profile state.
+ * The pre-existing completion preference is restored because a session reset
+ * must not silently count an interrupted wizard as completed.
+ */
+function closeOnboardingForReset() {
+  const overlay = $id("onboardingOverlay")
+  if (!overlay || overlay.classList.contains("hidden")) return
+
+  const name = $id("wizardName")
+  const role = $id("wizardRole")
+  if (name) name.value = ""
+  if (role) role.value = ""
+
+  // Reset the sensitive profile choice before Onboarding releases its focus
+  // trap, document listener, and closure state through its normal finish path.
+  overlay.querySelector('[data-profile="experienced"]')?.click()
+
+  const key = "createcv_onboarded"
+  let preference = null
+  let preferenceReadable = false
+  try {
+    preference = localStorage.getItem(key)
+    preferenceReadable = true
+  } catch {
+    // The wizard already tolerates storage being unavailable.
+  }
+
+  $id("wizardSkipBtn")?.click()
+
+  if (!preferenceReadable) return
+  try {
+    if (preference === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, preference)
+  } catch {
+    // Preference restoration is best-effort in restricted browser contexts.
+  }
+}
+
+/** Destroys all resume-related state owned by the current page session. */
+function resetResumeSession({ removeSharedUrl = false } = {}) {
+  // Resolve any pending destructive/AI-apply promise as cancelled before its
+  // captured value could be applied to the freshly cleared session.
+  $id("confirmCancelBtn")?.click()
+  cancelAllRequests("Resume session reset")
+  resetAIState()
+  resetAiWriterState()
+  resetJobTailorState()
+  resetResumeStateCoordinator()
+
+  $id("shareCloseBtn")?.click()
+  const shareLink = $id("shareLinkInput")
+  if (shareLink) shareLink.value = ""
+  for (const id of ["shareWhatsapp", "shareEmail", "shareLinkedin"]) {
+    $id(id)?.setAttribute("href", "#")
+  }
+  $id("shareCopied")?.classList.add("hidden")
+  const wizardName = $id("wizardName")
+  const wizardRole = $id("wizardRole")
+  if (wizardName) wizardName.value = ""
+  if (wizardRole) wizardRole.value = ""
+  closeOnboardingForReset()
+  if (mobilePreviewVisible) setMobilePreviewVisibility(false)
+
+  clearEditorFields()
+  for (const id of ["addEducationBtn", "addExperienceBtn", "addProjectBtn", "addCertificationBtn", "addLanguageBtn"]) {
+    const button = $id(id)
+    if (!button) continue
+    button.disabled = false
+    button.setAttribute("aria-disabled", "false")
+    button.removeAttribute("title")
+  }
+  resetValidationState()
+  hideValidationSummary()
+  if (templateSelect) {
+    templateSelect.value = "classic"
+    applyTemplate("classic")
+  }
+  invalidatePreviewCache()
+  updateSummaryCounter()
+  updateAll()
+
+  if (removeSharedUrl && isSharedView) leaveSharedView()
+  return clearData()
+}
+
 function removeShareParameter() {
   const url = new URL(window.location.href)
   url.searchParams.delete("cv")
@@ -678,7 +733,6 @@ function enterSharedView() {
   isSharedView = true
   document.body.classList.add("shared-view")
   $id("sharedViewBanner")?.classList.remove("hidden")
-  updateSaveStatus("shared")
 
   // Belt-and-braces with the server's X-Robots-Tag: shared views are
   // never indexable, even when served from a non-Express host.
@@ -696,7 +750,6 @@ function leaveSharedView() {
   document.body.classList.remove("shared-view")
   $id("sharedViewBanner")?.classList.add("hidden")
   removeShareParameter()
-  updateSaveStatus("saved")
 }
 
 function initSharedViewActions() {
@@ -704,21 +757,12 @@ function initSharedViewActions() {
     leaveSharedView()
     resetValidationState()
     hideValidationSummary()
-    const saved = saveData(getState())
-    updateSaveStatus(saved ? "saved" : "error")
-    showToast(t().toastCopyCreated, saved ? "success" : "error")
+    showToast(t().toastCopyCreated, "success")
   })
 
   $id("exitSharedBtn")?.addEventListener("click", () => {
-    leaveSharedView()
-    clearEditorFields()
-    resetValidationState()
-    hideValidationSummary()
-    const saved = loadDataResult()
-    if (saved.ok && saved.state) restoreState(saved.state, handleStateMutation)
-    updateSummaryCounter()
-    updateAll()
-    showToast(saved.ok && saved.state ? t().toastOwnResumeRestored : t().toastNoSavedResume, "info")
+    resetResumeSession({ removeSharedUrl: true })
+    showToast(t().toastNoSavedResume, "info")
   })
 }
 
@@ -874,7 +918,6 @@ async function applyTailorChange(field, value, expectedCurrent = "") {
   })
   if (!verified) return false
 
-  backupData(getState()) // last-known-good before an AI-driven replacement
   target.value = value
   target.dispatchEvent(new Event("input", { bubbles: true }))
   return true
@@ -883,6 +926,12 @@ async function applyTailorChange(field, value, expectedCurrent = "") {
 // ─── Application Bootstrap ────────────────────────────────────────────────────
 
 function init() {
+  // Purge resume data left by every earlier persistent-storage release before
+  // reading or rendering application state.
+  const storageCleared = clearData()
+  // Browser form restoration/autofill can happen before DOMContentLoaded.
+  // Clear it before applying an explicit shared-link payload, if any.
+  clearEditorFields()
   initTheme()
   initValidation()
   initSummaryCounter()
@@ -891,21 +940,15 @@ function init() {
   initSharedViewActions()
   document.addEventListener("createcv:theme", updateThemeControl)
 
-  // Shared links are isolated from the user's saved local resume.
+  // Shared links are isolated from the user's temporary editing session.
   const shared = decodeShareLink()
   if (shared) {
     restoreState(shared, updateAllDebounced)
     enterSharedView()
     showToast(t().toastSharedLoaded, "success")
   } else {
-    const saved = loadDataResult()
-    if (saved.ok && saved.state) {
-      restoreState(saved.state, handleStateMutation)
-      if (saved.migrated) saveData(saved.state) // persist the upgraded shape once
-      if (saved.recovered) showToast(t().toastStorageRecovered, "info", 6000)
-    } else if (!saved.ok) {
-      showToast(t().toastStorageLoadError, "error", 6000)
-    } else if (!hasCompletedOnboarding()) {
+    if (!storageCleared) showToast(t().toastStorageLoadError, "error", 6000)
+    if (!hasCompletedOnboarding()) {
       initOnboarding({
         onComplete(data) {
           if (data.useAI) {
@@ -934,22 +977,13 @@ function init() {
 
   templateSelect?.addEventListener("change", () => {
     applyTemplate(templateSelect.value)
-    scheduleAutosave()
   })
 
   $all(".lang-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       applyTranslation(btn.dataset.lang)
       updateAll()
-      scheduleAutosave()
     })
-  })
-
-  $id("saveBtn")?.addEventListener("click", () => {
-    if (isSharedView) return
-    const saved = saveData(getState())
-    updateSaveStatus(saved ? "saved" : "error")
-    showToast(saved ? t().toastSaved : t().saveStatusError, saved ? "success" : "error")
   })
 
   $id("clearBtn")?.addEventListener("click", async () => {
@@ -963,23 +997,11 @@ function init() {
       returnFocusTarget: $id("moreMenuBtn"),
     })
     if (confirmed) {
-      autosave.cancel?.()
-      const cleared = clearData()
+      const cleared = resetResumeSession({ removeSharedUrl: true })
       if (!cleared) {
-        updateSaveStatus("error")
         showToast(tr.saveStatusError, "error", 5000)
         return
       }
-      clearEditorFields()
-      resetValidationState()
-      hideValidationSummary()
-      if (templateSelect) {
-        templateSelect.value = "classic"
-        applyTemplate("classic")
-      }
-      updateAll()
-      updateSummaryCounter()
-      updateSaveStatus(cleared ? "saved" : "error")
       showToast(cleared ? tr.toastCleared : tr.saveStatusError, cleared ? "info" : "error")
     }
   })
@@ -995,7 +1017,6 @@ function init() {
         returnFocusTarget: $id("moreMenuBtn"),
       })
       if (!confirmed) return
-      backupData(getState()) // recoverable after replacing with sample data
     }
     resetValidationState()
     hideValidationSummary()
@@ -1014,7 +1035,6 @@ function init() {
     loadSampleCards(handleStateMutation)
     updateAll()
     updateSummaryCounter()
-    scheduleAutosave()
     showToast(t().toastSampleLoaded, "info")
   })
 
@@ -1068,3 +1088,14 @@ if (document.readyState === "loading") {
 } else {
   init()
 }
+
+// A bfcache restore can revive a populated DOM without running module boot.
+window.addEventListener("pageshow", event => {
+  if (event.persisted) resetResumeSession({ removeSharedUrl: true })
+})
+
+// Clear before a page can be snapshotted into bfcache. This also ensures that
+// leaving or refreshing never preserves the live resume DOM for restoration.
+window.addEventListener("pagehide", () => {
+  resetResumeSession()
+})

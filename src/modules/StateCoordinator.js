@@ -5,6 +5,7 @@
 "use strict"
 
 let revision = 0
+let sessionGeneration = 0
 const listeners = new Set()
 
 function readPath(source, path) {
@@ -47,16 +48,31 @@ export function getResumeRevision() {
   return revision
 }
 
+/** Invalidates every outstanding snapshot without retaining prior state. */
+export function resetResumeStateCoordinator() {
+  sessionGeneration += 1
+  revision += 1
+  listeners.forEach(listener => {
+    try {
+      listener({ revision, paths: ["*"] })
+    } catch (error) {
+      console.warn("[State] Reset listener failed:", error?.message || error)
+    }
+  })
+  return revision
+}
+
 export function captureResumeSnapshot(state, paths = ["*"]) {
   const normalized = Array.isArray(paths) && paths.length ? paths : ["*"]
   const values = Object.fromEntries(
     normalized.map(path => [path, cloneValue(readPath(state, path))])
   )
-  return { revision, paths: normalized, values }
+  return { revision, sessionGeneration, paths: normalized, values }
 }
 
 export function getSnapshotConflicts(snapshot, currentState) {
   if (!snapshot?.paths || !snapshot.values) return ["*"]
+  if (snapshot.sessionGeneration !== sessionGeneration) return [...snapshot.paths]
   return snapshot.paths.filter(path => !equalValue(snapshot.values[path], readPath(currentState, path)))
 }
 
@@ -69,4 +85,3 @@ export function subscribeToResumeChanges(listener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
-
