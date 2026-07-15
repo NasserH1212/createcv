@@ -288,6 +288,30 @@ test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
   }
 })
 
+test("share modal presents a localized reversible-link privacy notice before sharing controls", async () => {
+  const html = readSource("public/index.html")
+  const shareSource = readSource("src/modules/Share.js")
+  const { i18n } = await import(moduleUrl(readSource("src/modules/I18n.js")))
+  const noticeIndex = html.indexOf('id="shareNote"')
+  const linkIndex = html.indexOf('id="shareLinkInput"')
+  const actionsIndex = html.indexOf('class="share-actions"')
+
+  assert.ok(noticeIndex >= 0, "share privacy notice must exist")
+  assert.match(html, /class="share-note share-privacy-notice"\s+id="shareNote"/u)
+  assert.ok(noticeIndex < linkIndex, "notice must precede the copy control")
+  assert.ok(noticeIndex < actionsIndex, "notice must precede social sharing controls")
+  assert.match(shareSource, /el\.note\.textContent\s*=\s*tr\.shareNote/u)
+
+  for (const lang of ["en", "ar"]) {
+    assert.equal(typeof i18n[lang].shareNote, "string")
+    assert.ok(i18n[lang].shareNote.trim().length > 0)
+  }
+  assert.match(i18n.en.shareNote, /reversible copy/u)
+  assert.match(i18n.en.shareNote, /Anyone with the link can view it/u)
+  assert.match(i18n.ar.shareNote, /[\u0600-\u06FF]/u)
+  assert.doesNotMatch(`${i18n.en.shareNote}\n${i18n.ar.shareNote}`, /ط§|ظ„|ظ…|Ø|Ù|â€¢|â€”|ï¿½|\uFFFD/u)
+})
+
 test("share decoder safely supports legacy base64 and rejects bad data", async () => {
   global.__shareToasts = []
   global.window = {

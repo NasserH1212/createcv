@@ -2384,6 +2384,7 @@ html[data-theme="dark"] .share-linkedin { color: var(--color-gold); }
   line-height: 1.55;
   text-align: start;
 }
+.share-privacy-notice { margin-bottom: 16px; }
 
 
 /* ─────────────────────────────────────────────
