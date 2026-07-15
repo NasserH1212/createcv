@@ -342,7 +342,7 @@ test("AI Writer states recover from cancel, needs-input, HTTP failure, and succe
   let mode = "needs_input"
   await page.route("**/api/generate-description", route => {
     if (mode === "error") return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: "AI_PROVIDER_REFUSED", error: "Unable to write." }) })
-    if (mode === "ready") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "ready", bullets: ["Built a verified customer portal."], message: "" }) })
+    if (mode === "ready") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "ready", bullets: ["Improved verified customer portal reliability."], message: "" }) })
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "needs_input", bullets: [], message: "Add one verified outcome." }) })
   })
 
@@ -368,10 +368,153 @@ test("AI Writer states recover from cancel, needs-input, HTTP failure, and succe
   await expect(card.locator(".ai-write-counter")).toContainText("2/3")
   await card.locator(".ai-write-retry").click()
   await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "editing")
+  await expect(card.locator('[data-field="desc"]')).toHaveValue("Built a verified customer portal.")
   await card.locator(".ai-write-generate").click()
   await card.locator(".ai-write-use").click()
-  await expect(card.locator('[data-field="desc"]')).toHaveValue(/Built a verified customer portal/u)
+  await expect(card.locator('[data-field="desc"]')).toHaveValue("Built a verified customer portal.\n• Improved verified customer portal reliability.")
   await expect(card.locator(".ai-write-btn")).toBeVisible()
+})
+
+test("AI Writer failures, malformed output, timeout, and cancellation never change the description", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#addExperienceBtn").click()
+  const card = page.locator('.item-card[data-type="experience"]')
+  const desc = card.locator('[data-field="desc"]')
+  const original = "• Original description remains unchanged."
+  await card.locator('[data-field="title"]').fill("Engineer")
+  await desc.fill(original)
+  let mode = "http"
+  await page.route("**/api/generate-description", async route => {
+    if (mode === "cancel") {
+      await new Promise(resolve => setTimeout(resolve, 800))
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "ready", bullets: ["Late result."], message: "" }) }).catch(() => {})
+    }
+    if (mode === "malformed") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "live", state: "ready", message: "" }) })
+    const failures = {
+      http: [502, "AI_PROVIDER_ERROR"],
+      refusal: [502, "AI_PROVIDER_REFUSED"],
+      timeout: [504, "AI_PROVIDER_TIMEOUT"],
+    }
+    const [status, code] = failures[mode]
+    return route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ code, error: "Unable to write." }) })
+  })
+
+  await card.locator(".ai-write-btn").click()
+  for (const failureMode of ["http", "refusal", "timeout", "malformed"]) {
+    mode = failureMode
+    await card.locator(".ai-write-generate").click()
+    await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "error")
+    await expect(desc).toHaveValue(original)
+    await expect(card.locator(".ai-write-counter")).toContainText("3/3")
+  }
+
+  mode = "cancel"
+  await card.locator(".ai-write-generate").click()
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "loading")
+  await card.locator(".ai-write-cancel").evaluate(button => button.click())
+  await expect(card.locator(".ai-write-form")).toBeHidden()
+  await page.waitForTimeout(900)
+  await expect(desc).toHaveValue(original)
+  await expect(card.locator(".ai-write-counter")).toContainText("3/3")
+})
+
+test("AI Writer preserves existing formatting and appends unique bullets only to the selected experience", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#addExperienceBtn").click()
+  await page.locator("#addExperienceBtn").click()
+  const cards = page.locator('.item-card[data-type="experience"]')
+  const selected = cards.nth(0)
+  const other = cards.nth(1)
+  const original = "• First achievement!\n\n- Second   result\nFree-form third outcome."
+  const otherOriginal = "* Other experience remains byte-for-byte unchanged."
+  await selected.locator('[data-field="title"]').fill("Engineer")
+  await selected.locator('[data-field="desc"]').fill(original)
+  await other.locator('[data-field="title"]').fill("Designer")
+  await other.locator('[data-field="desc"]').fill(otherOriginal)
+  await selected.locator('[data-field="desc"]').evaluate(element => {
+    element.addEventListener("input", () => { element.dataset.mergeInputEvents = String(Number(element.dataset.mergeInputEvents || 0) + 1) })
+    element.dataset.mergeInputEvents = "0"
+  })
+  await page.route("**/api/generate-description", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      mode: "live",
+      state: "ready",
+      bullets: [
+        "first achievement",
+        "* SECOND result!!!",
+        "Free form third outcome",
+        "New fourth achievement.",
+        "new fourth achievement!!!",
+        "New fifth achievement.",
+      ],
+      message: "",
+    }),
+  }))
+
+  await selected.locator(".ai-write-btn").click()
+  await selected.locator(".ai-write-generate").click()
+  await expect(selected.locator(".ai-write-counter")).toContainText("2/3")
+  await selected.locator(".ai-write-use").click()
+
+  const expected = `${original}\n• New fourth achievement.\n• New fifth achievement.`
+  await expect(selected.locator('[data-field="desc"]')).toHaveValue(expected)
+  await expect(other.locator('[data-field="desc"]')).toHaveValue(otherOriginal)
+  await expect(selected.locator('[data-field="desc"]')).toHaveAttribute("data-merge-input-events", "1")
+  await expect(selected.locator(".ai-write-counter")).toContainText("2/3")
+  await expect.poll(() => page.locator("#cvExperience .resume-item-desc").nth(0).evaluate(element => element.innerHTML.replaceAll("<br>", "\n"))).toBe(expected)
+})
+
+test("AI Writer merge no-op, length failure, and exception preserve the original description", async ({ page }) => {
+  await openCleanApp(page)
+  await page.locator("#addExperienceBtn").click()
+  const card = page.locator('.item-card[data-type="experience"]')
+  const desc = card.locator('[data-field="desc"]')
+  await card.locator('[data-field="title"]').fill("Engineer")
+  await desc.fill("• Existing achievement.")
+  let bullets = ["existing achievement!!!"]
+  await page.route("**/api/generate-description", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ mode: "live", state: "ready", bullets, message: "" }),
+  }))
+
+  await card.locator(".ai-write-btn").click()
+  await card.locator(".ai-write-generate").click()
+  await card.locator(".ai-write-use").click()
+  await expect(desc).toHaveValue("• Existing achievement.")
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "result")
+  await expect(card.locator(".ai-write-message")).toContainText("Nothing new was added")
+  await expect(card.locator(".ai-write-counter")).toContainText("2/3")
+
+  await card.locator(".ai-write-retry").click()
+  const nearLimit = "x".repeat(1995)
+  await desc.fill(nearLimit)
+  bullets = ["A new verified result."]
+  await card.locator(".ai-write-generate").click()
+  await card.locator(".ai-write-use").click()
+  await expect(desc).toHaveValue(nearLimit)
+  await expect(card.locator(".ai-write-message")).toContainText("too long")
+  await expect(card.locator(".ai-write-counter")).toContainText("1/3")
+
+  await card.locator(".ai-write-retry").click()
+  const beforeException = "• Preserved when input dispatch fails."
+  await desc.fill(beforeException)
+  bullets = ["A second verified result."]
+  await card.locator(".ai-write-generate").click()
+  await desc.evaluate(element => {
+    const dispatch = element.dispatchEvent.bind(element)
+    element.dispatchEvent = event => {
+      if (event.type === "input") throw new Error("simulated merge dispatch failure")
+      return dispatch(event)
+    }
+  })
+  await card.locator(".ai-write-use").click()
+  await expect(desc).toHaveValue(beforeException)
+  await expect(card.locator(".ai-write-form")).toHaveAttribute("data-state", "result")
+  await expect(card.locator(".ai-write-message")).toContainText("existing description was preserved")
+  await expect(card.locator(".ai-write-counter")).toContainText("0/3")
 })
 
 test("AI Writer render failure and stale response do not consume allowance", async ({ page }) => {

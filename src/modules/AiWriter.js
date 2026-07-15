@@ -12,7 +12,7 @@ import { escapeHtml, uid } from "./Utils.js"
 import { currentLang, t } from "./I18n.js"
 import { showToast } from "./Ui.js"
 import { cancelRequest, postJson } from "./ApiClient.js"
-import { AI_INPUT_LIMITS } from "./Schema.js"
+import { AI_INPUT_LIMITS, ITEM_FIELDS } from "./Schema.js"
 
 const WRITE_KEY = "/api/generate-description"
 
@@ -20,6 +20,40 @@ const WRITE_KEY = "/api/generate-description"
 
 const MAX_DAILY = 3
 let volatileUsage = { date: "", count: 0 }
+
+function comparableBullet(value) {
+  return String(value || "")
+    .replace(/^[\s\u2022*-]+/u, "")
+    .toLocaleLowerCase("en")
+    .replace(/[^\p{L}\p{N}%]+/gu, " ")
+    .trim()
+    .replace(/\s+/gu, " ")
+}
+
+function mergeDescriptionBullets(existingValue, generatedBullets, maxLength) {
+  if (typeof existingValue !== "string" || !Array.isArray(generatedBullets)) {
+    return { status: "error", code: "invalid" }
+  }
+  const existingComparables = new Set(
+    existingValue.split(/\r?\n/u).map(comparableBullet).filter(Boolean)
+  )
+  const generatedComparables = new Set()
+  const appendable = []
+  for (const bullet of generatedBullets) {
+    if (typeof bullet !== "string") return { status: "error", code: "invalid" }
+    const text = bullet.trim().replace(/^[\s\u2022*-]+/u, "").trim()
+    const comparable = comparableBullet(text)
+    if (!comparable) return { status: "error", code: "invalid" }
+    if (existingComparables.has(comparable) || generatedComparables.has(comparable)) continue
+    generatedComparables.add(comparable)
+    appendable.push(`• ${text}`)
+  }
+  if (!appendable.length) return { status: "noop" }
+  const separator = existingValue && !/\r?\n$/u.test(existingValue) ? "\n" : ""
+  const value = `${existingValue}${separator}${appendable.join("\n")}`
+  if (value.length > maxLength) return { status: "error", code: "too_long" }
+  return { status: "success", value }
+}
 
 function todayKey() {
   const now = new Date()
@@ -292,9 +326,33 @@ function renderResult(resultEl, bullets, form, descTextarea, setState) {
 
   // "Use This" — insert bullets into textarea
   resultEl.querySelector(".ai-write-use")?.addEventListener("click", () => {
-    const text = bullets.map(b => `• ${b}`).join("\n")
-    descTextarea.value = text
-    descTextarea.dispatchEvent(new Event("input", { bubbles: true }))
+    let originalValue
+    try {
+      originalValue = descTextarea.value
+      const textareaLimit = descTextarea.maxLength > 0 ? descTextarea.maxLength : ITEM_FIELDS.experience.desc.max
+      const merge = mergeDescriptionBullets(originalValue, bullets, Math.min(textareaLimit, ITEM_FIELDS.experience.desc.max))
+      if (merge.status === "noop") {
+        setState("result", { message: t().aiWriteNothingNew })
+        showToast(t().aiWriteNothingNew, "info", 5000)
+        return
+      }
+      if (merge.status !== "success") {
+        const message = merge.code === "too_long" ? t().aiWriteMergeTooLong : t().aiWriteMergeError
+        setState("result", { message, tone: "error" })
+        showToast(message, "error", 5000)
+        return
+      }
+      descTextarea.value = merge.value
+      descTextarea.dispatchEvent(new Event("input", { bubbles: true }))
+    } catch {
+      try {
+        if (typeof originalValue === "string") descTextarea.value = originalValue
+      } catch { /* Preserve the recoverable UI even if the detached control rejects restoration. */ }
+      console.error("[AiWriter]", "MERGE_FAILED")
+      setState("result", { message: t().aiWriteMergeError, tone: "error" })
+      showToast(t().aiWriteMergeError, "error", 5000)
+      return
+    }
 
     // Close form
     setState("closed")
