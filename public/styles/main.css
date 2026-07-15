@@ -840,6 +840,17 @@ html[data-theme="dark"] .template-select {
 .panel-header--minimal { min-height: 62px; padding: 14px 22px; }
 
 .panel-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.session-data-notice {
+  max-width: 62ch;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, var(--color-line));
+  border-radius: var(--r-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-text);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .panel-eyebrow {
   display: inline-flex;
   align-items: center;

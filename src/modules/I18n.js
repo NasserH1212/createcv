@@ -27,7 +27,7 @@ export const i18n = {
     // ── Editor ────────────────────────────────────────────
     editorEyebrow:        "Workspace",
     editorTitle:          "Build your resume",
-    editorSubtitle:       "Complete the essentials, then review and export with confidence.",
+    editorSubtitle:       "Important: Your CV data is not automatically saved permanently. Refreshing or closing this page may clear your work, so export your CV or keep a copy of your text before leaving.",
     previewTitle:         "Live Preview",
     previewSubtitle:      "A text-based, ATS-readable document.",
     previewClose:         "Close preview",
@@ -358,7 +358,7 @@ export const i18n = {
 
     editorEyebrow:        "مساحة العمل",
     editorTitle:          "أنشئ سيرتك الذاتية",
-    editorSubtitle:       "أكمل الأساسيات، ثم راجع وصدّر سيرتك بثقة.",
+    editorSubtitle:       "ملاحظة مهمة: لا يتم حفظ بيانات سيرتك الذاتية تلقائيًا بشكل دائم. قد تُمسح بياناتك عند تحديث الصفحة أو إغلاقها، لذا صدّر سيرتك الذاتية أو احتفظ بنسخة من نصوصك قبل المغادرة.",
     previewTitle:         "المعاينة المباشرة",
     previewSubtitle:      "مستند نصي واضح وقابل للقراءة بواسطة ATS.",
     previewClose:         "إغلاق المعاينة",

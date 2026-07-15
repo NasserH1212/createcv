@@ -312,6 +312,36 @@ test("share modal presents a localized reversible-link privacy notice before sha
   assert.doesNotMatch(`${i18n.en.shareNote}\n${i18n.ar.shareNote}`, /ط§|ظ„|ظ…|Ø|Ù|â€¢|â€”|ï¿½|\uFFFD/u)
 })
 
+test("editor presents a localized temporary-session notice before CV fields", async () => {
+  const html = readSource("public/index.html")
+  const mainSource = readSource("src/main.js")
+  const { i18n } = await import(moduleUrl(readSource("src/modules/I18n.js")))
+  const editorStart = html.indexOf('class="editor-panel"')
+  const noticeIndex = html.indexOf('class="session-data-notice"')
+  const firstFieldIndex = html.indexOf('id="personalSection"')
+  const previewStart = html.indexOf('id="previewPanel"')
+  const printableStart = html.indexOf('id="resumePreview"')
+
+  assert.ok(editorStart >= 0 && noticeIndex > editorStart, "notice must be inside the editor")
+  assert.ok(noticeIndex < firstFieldIndex, "notice must precede the first editable section")
+  assert.ok(noticeIndex < previewStart && noticeIndex < printableStart, "notice must remain outside preview content")
+  assert.match(html, /<p id="editorSubtitle" class="session-data-notice">/u)
+  assert.match(mainSource, /"editorEyebrow","editorTitle","editorSubtitle"/u)
+
+  for (const lang of ["en", "ar"]) {
+    assert.equal(typeof i18n[lang].editorSubtitle, "string")
+    assert.ok(i18n[lang].editorSubtitle.trim().length > 0)
+  }
+  assert.match(i18n.en.editorSubtitle, /not automatically saved permanently/iu)
+  assert.match(i18n.en.editorSubtitle, /Refreshing or closing/iu)
+  assert.match(i18n.en.editorSubtitle, /export your CV|keep a copy/iu)
+  assert.match(i18n.ar.editorSubtitle, /[\u0600-\u06FF]/u)
+  assert.match(i18n.ar.editorSubtitle, /لا يتم حفظ|بشكل دائم/u)
+  assert.match(i18n.ar.editorSubtitle, /تحديث الصفحة|إغلاقها/u)
+  assert.match(i18n.ar.editorSubtitle, /صدّر|احتفظ بنسخة/u)
+  assert.doesNotMatch(`${i18n.en.editorSubtitle}\n${i18n.ar.editorSubtitle}`, /ط§|ظ„|ظ…|Ø|Ù|â€¢|â€”|ï¿½|\uFFFD/u)
+})
+
 test("share decoder safely supports legacy base64 and rejects bad data", async () => {
   global.__shareToasts = []
   global.window = {
