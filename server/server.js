@@ -681,8 +681,21 @@ function startServer(app) {
   return server
 }
 
-const app = createApp()
+function startMain() {
+  try {
+    return startServer(createApp())
+  } catch (error) {
+    console.error({
+      event: "server_startup_failed",
+      code: isAppError(error) ? error.code : "STARTUP_FAILED",
+    })
+    process.exitCode = 1
+    return null
+  }
+}
 
-if (require.main === module) startServer(app)
+const app = require.main === module ? null : createApp()
 
-module.exports = { app, closeServices, createApp, installProcessHandlers, startServer }
+if (require.main === module) startMain()
+
+module.exports = { app, closeServices, createApp, installProcessHandlers, startMain, startServer }

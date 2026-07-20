@@ -8,6 +8,7 @@ const path = require("node:path")
 const {
   AUTHORIZATION_PREREQUISITE,
   getSaasCapabilityRegistry,
+  lockUnimplementedCapabilities,
   parseStrictBoolean,
   resolveSaasConfig,
   validateSaasDependencies,
@@ -130,10 +131,10 @@ test("resolved SaaS configuration is frozen, disabled by default, and implementa
     adminEnabled: false,
   }
   assert.deepEqual(resolveSaasConfig({}), expected)
-  assert.deepEqual(resolveSaasConfig({
-    ...Object.fromEntries(EXPECTED_FLAGS.map(flag => [flag, "true"])),
-    SAAS_ADMIN_ENABLED: "false",
-  }), expected)
+  assert.throws(
+    () => resolveSaasConfig(flags("SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED")),
+    error => error.code === "SAAS_FEATURE_NOT_IMPLEMENTED",
+  )
   assert.ok(Object.isFrozen(resolveSaasConfig({})))
   assert.throws(() => { resolveSaasConfig({}).accountsEnabled = true }, TypeError)
 })
@@ -218,15 +219,10 @@ test("valid dependency combinations pass dependency validation before implementa
     ["admin", false],
   ])
   assert.doesNotThrow(() => validateSaasDependencies(requested))
-  assert.deepEqual(resolveSaasConfig(flags(
-    "SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_SAVED_RESUMES_ENABLED",
-  )), {
-    accountsEnabled: false,
-    databaseEnabled: false,
-    savedResumesEnabled: false,
-    subscriptionsEnabled: false,
-    fileStorageEnabled: false,
-    adminEnabled: false,
+  assert.throws(() => lockUnimplementedCapabilities(requested), error => {
+    assert.equal(error.code, "SAAS_FEATURE_NOT_IMPLEMENTED")
+    assert.deepEqual(error.diagnostics.enabled.map(item => item.key), ["accounts", "database", "savedResumes"])
+    return true
   })
 })
 

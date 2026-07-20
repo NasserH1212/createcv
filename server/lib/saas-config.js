@@ -134,12 +134,30 @@ function validateSaasDependencies(requested) {
   }
 }
 
+function lockUnimplementedCapabilities(requested) {
+  const enabled = SAAS_CAPABILITIES
+    .filter(capability => requested.get(capability.key) && capability.implementationStatus === "not_implemented")
+    .map(capability => Object.freeze({
+      key: capability.key,
+      name: capability.name,
+      envFlag: capability.envFlag,
+      implementationStatus: capability.implementationStatus,
+    }))
+  if (enabled.length) {
+    throw new AppError(500, "SAAS_FEATURE_NOT_IMPLEMENTED", "Enabled SaaS capabilities are not implemented.", {
+      expose: false,
+      diagnostics: Object.freeze({ enabled: Object.freeze(enabled) }),
+    })
+  }
+}
+
 function resolveSaasConfig(env) {
   const requested = new Map(SAAS_CAPABILITIES.map(capability => [
     capability.key,
     parseStrictBoolean(env, capability.envFlag),
   ]))
   validateSaasDependencies(requested)
+  lockUnimplementedCapabilities(requested)
   const effective = new Map()
 
   function isEnabled(capability) {
@@ -165,6 +183,7 @@ function getSaasCapabilityRegistry() {
 module.exports = {
   AUTHORIZATION_PREREQUISITE,
   getSaasCapabilityRegistry,
+  lockUnimplementedCapabilities,
   parseStrictBoolean,
   resolveSaasConfig,
   validateSaasDependencies,
