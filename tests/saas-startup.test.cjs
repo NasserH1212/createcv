@@ -157,6 +157,7 @@ test("server starts normally when every SaaS flag is false", async () => {
 test("unimplemented capabilities fail before listening with deterministic output", async () => {
   await failedStartup({ SAAS_ACCOUNTS_ENABLED: "true" }, "SAAS_FEATURE_NOT_IMPLEMENTED")
   await failedStartup({ SAAS_DATABASE_ENABLED: "true", DATABASE_URL: "" }, "DATABASE_URL_REQUIRED")
+  await failedStartup({ SAAS_DATABASE_ENABLED: "true", DATABASE_URL: "not-a-postgres-url" }, "DATABASE_URL_INVALID")
   const multiple = await failedStartup({
     SAAS_ACCOUNTS_ENABLED: "true",
     SAAS_DATABASE_ENABLED: "true",
@@ -202,6 +203,7 @@ test("HTTP and browser-like input channels cannot alter startup-resolved SaaS ca
     assert.equal((await waitForServer(port, fixture.output)).status, 200)
     const channelHeaders = {
       "X-SaaS-Accounts-Enabled": "true",
+      "X-Database-Url": encodeURIComponent(SYNTHETIC_SECRET),
       Cookie: "SAAS_DATABASE_ENABLED=true",
       "User-Agent": "SAAS_SAVED_RESUMES_ENABLED=true",
       Referer: `${baseUrl}/SAAS_SUBSCRIPTIONS_ENABLED/true`,
@@ -218,6 +220,8 @@ test("HTTP and browser-like input channels cannot alter startup-resolved SaaS ca
       headers: { ...channelHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({
         SAAS_ACCOUNTS_ENABLED: true,
+        DATABASE_URL: SYNTHETIC_SECRET,
+        DATABASE_POOL_MAX: 20,
         syntheticValue: SYNTHETIC_SECRET,
         localStorage: { SAAS_DATABASE_ENABLED: "true" },
         sessionStorage: { SAAS_SAVED_RESUMES_ENABLED: "true" },
