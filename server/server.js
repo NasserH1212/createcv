@@ -25,6 +25,7 @@ const { readConfig } = require("./lib/config.js")
 const { AppError, asyncRoute, isAppError, toErrorPayload } = require("./lib/errors.js")
 const { createQuotaStore } = require("./lib/quota-store.js")
 const { createResumeSchemaService } = require("./lib/resume-schema.js")
+const { createSaasStartupDiagnostics } = require("./lib/saas-config.js")
 
 const VERSION = "3.0.0"
 const PUBLIC_DIR = path.join(__dirname, "..", "public")
@@ -668,6 +669,7 @@ function installProcessHandlers(server, context) {
 function startServer(app) {
   const context = app.locals.createcv
   const server = app.listen(context.config.port, context.config.host, () => {
+    context.logger.info(createSaasStartupDiagnostics(context.config.saas, context.config.saasProviderPresence))
     context.logger.info({
       event: "server_started",
       host: context.config.host,

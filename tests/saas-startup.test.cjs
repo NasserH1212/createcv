@@ -16,6 +16,10 @@ const SAAS_FLAGS = [
   "SAAS_ADMIN_ENABLED",
 ]
 const SYNTHETIC_SECRET = "synthetic://user:päss@host/db?token=سري"
+const FUTURE_PROVIDER_VARS = [
+  "DATABASE_URL", "AUTH_PROVIDER", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET",
+  "AUTH_SESSION_SECRET", "EMAIL_PROVIDER", "EMAIL_API_KEY", "MONITORING_DSN",
+]
 
 async function ephemeralPort() {
   const server = net.createServer()
@@ -36,7 +40,9 @@ function childEnv(port, overrides = {}) {
     PORT: String(port),
     ANTHROPIC_API_KEY: "",
     AI_QUOTA_STORE: "memory",
-    DATABASE_URL: SYNTHETIC_SECRET,
+  }
+  for (const name of FUTURE_PROVIDER_VARS) {
+    env[name] = `${SYNTHETIC_SECRET} "اقتباس"\r\nINJECTED\\escape ${"x".repeat(256)}`
   }
   for (const flag of SAAS_FLAGS) env[flag] = "false"
   return { ...env, ...overrides }
@@ -129,6 +135,8 @@ test("server starts normally when every SaaS flag is false", async () => {
     await new Promise(resolve => setTimeout(resolve, 25))
   }
   assert.match(fixture.output(), /server_started/u)
+  assert.equal((fixture.output().match(/saas_configuration/gu) || []).length, 1)
+  assert.doesNotMatch(fixture.output(), /synthetic|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
   fixture.child.kill("SIGTERM")
   const result = await waitForExit(fixture.child)
   assert.ok(result.code === 0 || (process.platform === "win32" && result.code === null))

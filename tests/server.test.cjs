@@ -78,6 +78,7 @@ test("health endpoint reports service readiness without exposing secrets", async
   assert.ok(response.headers.get("x-request-id"))
   const body = await response.json()
   assert.deepEqual(body, { status: "ok", version: "3.0.0", ai: false })
+  assert.doesNotMatch(JSON.stringify(body), /SAAS_|DATABASE_URL|AUTH_CLIENT_SECRET|MONITORING_DSN/iu)
 })
 
 test("readiness endpoint reports schema availability", async () => {

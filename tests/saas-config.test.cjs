@@ -7,10 +7,12 @@ const path = require("node:path")
 
 const {
   AUTHORIZATION_PREREQUISITE,
+  createSaasStartupDiagnostics,
   getSaasCapabilityRegistry,
   lockUnimplementedCapabilities,
   parseStrictBoolean,
   resolveSaasConfig,
+  resolveProviderPresence,
   validateSaasDependencies,
 } = require("../server/lib/saas-config.js")
 const { readConfig } = require("../server/lib/config.js")
@@ -237,4 +239,32 @@ test("all-disabled SaaS configuration succeeds and request data cannot bypass de
   }
   const error = dependencyFailure(requestData)
   assert.deepEqual(error.diagnostics.failures[0].missing.map(item => item.key), ["accounts", "database"])
+})
+
+test("SaaS startup diagnostics expose only safe Boolean presence indicators", () => {
+  const syntheticSecret = " postgres://user:päss@host/db?token=سري\r\nINJECTED "
+  const presence = resolveProviderPresence({
+    DATABASE_URL: syntheticSecret,
+    AUTH_PROVIDER: syntheticSecret,
+    AUTH_CLIENT_ID: syntheticSecret,
+    AUTH_CLIENT_SECRET: syntheticSecret,
+    AUTH_SESSION_SECRET: syntheticSecret,
+    EMAIL_PROVIDER: syntheticSecret,
+    EMAIL_API_KEY: syntheticSecret,
+    MONITORING_DSN: syntheticSecret,
+  })
+  assert.ok(Object.values(presence).every(value => value === true))
+  assert.ok(Object.isFrozen(presence))
+
+  const diagnostics = createSaasStartupDiagnostics(resolveSaasConfig({}), presence)
+  assert.equal(diagnostics.event, "saas_configuration")
+  assert.equal(diagnostics.enabledCapabilityCount, 0)
+  assert.equal(diagnostics.capabilities.length, 6)
+  assert.ok(diagnostics.capabilities.every(capability => (
+    capability.enabled === false
+    && capability.implementationStatus === "not_implemented"
+    && capability.dependencyValidation === "passed"
+  )))
+  const serialized = JSON.stringify(diagnostics)
+  assert.doesNotMatch(serialized, /postgres|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
 })

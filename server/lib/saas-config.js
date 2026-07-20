@@ -88,6 +88,17 @@ const PREREQUISITE_NAMES = Object.freeze({
   [AUTHORIZATION_PREREQUISITE]: "Authorization implementation",
 })
 
+const PROVIDER_PRESENCE_FIELDS = Object.freeze([
+  Object.freeze({ envName: "DATABASE_URL", key: "databaseConfigured" }),
+  Object.freeze({ envName: "AUTH_PROVIDER", key: "authProviderConfigured" }),
+  Object.freeze({ envName: "AUTH_CLIENT_ID", key: "authClientIdConfigured" }),
+  Object.freeze({ envName: "AUTH_CLIENT_SECRET", key: "authClientSecretConfigured" }),
+  Object.freeze({ envName: "AUTH_SESSION_SECRET", key: "authSessionSecretConfigured" }),
+  Object.freeze({ envName: "EMAIL_PROVIDER", key: "emailProviderConfigured" }),
+  Object.freeze({ envName: "EMAIL_API_KEY", key: "emailApiKeyConfigured" }),
+  Object.freeze({ envName: "MONITORING_DSN", key: "monitoringConfigured" }),
+])
+
 function invalidBoolean(name) {
   return new AppError(500, "CONFIG_INVALID_BOOLEAN", `Invalid ${name}. Expected a Boolean value.`, { expose: false })
 }
@@ -176,15 +187,39 @@ function resolveSaasConfig(env) {
   ])))
 }
 
+function resolveProviderPresence(env) {
+  return Object.freeze(Object.fromEntries(PROVIDER_PRESENCE_FIELDS.map(({ envName, key }) => [
+    key,
+    typeof env[envName] === "string" && env[envName].trim().length > 0,
+  ])))
+}
+
+function createSaasStartupDiagnostics(saas, providerPresence) {
+  const capabilities = Object.freeze(SAAS_CAPABILITIES.map(capability => Object.freeze({
+    key: capability.key,
+    enabled: Boolean(saas[CONFIG_PROPERTY_BY_KEY[capability.key]]),
+    implementationStatus: capability.implementationStatus,
+    dependencyValidation: "passed",
+  })))
+  return Object.freeze({
+    event: "saas_configuration",
+    enabledCapabilityCount: capabilities.filter(capability => capability.enabled).length,
+    capabilities,
+    providerConfiguration: providerPresence,
+  })
+}
+
 function getSaasCapabilityRegistry() {
   return SAAS_CAPABILITIES
 }
 
 module.exports = {
   AUTHORIZATION_PREREQUISITE,
+  createSaasStartupDiagnostics,
   getSaasCapabilityRegistry,
   lockUnimplementedCapabilities,
   parseStrictBoolean,
   resolveSaasConfig,
+  resolveProviderPresence,
   validateSaasDependencies,
 }
