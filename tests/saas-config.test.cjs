@@ -33,13 +33,14 @@ function collectFiles(directory) {
   })
 }
 
-test("SaaS registry defines six unique immutable unimplemented capabilities", () => {
+test("SaaS registry defines six unique immutable capabilities with one connection foundation", () => {
   const registry = getSaasCapabilityRegistry()
   assert.equal(registry.length, 6)
   assert.equal(new Set(registry.map(item => item.key)).size, 6)
   assert.equal(new Set(registry.map(item => item.envFlag)).size, 6)
   assert.deepEqual(registry.map(item => item.envFlag).sort(), [...EXPECTED_FLAGS].sort())
-  assert.ok(registry.every(item => item.implementationStatus === "not_implemented"))
+  assert.equal(registry.find(item => item.key === "database").implementationStatus, "connection_foundation")
+  assert.ok(registry.filter(item => item.key !== "database").every(item => item.implementationStatus === "not_implemented"))
   assert.ok(registry.every(item => item.serverOnly && item.safeForStartupDiagnostics))
   assert.ok(Object.isFrozen(registry))
   assert.ok(registry.every(item => Object.isFrozen(item) && Object.isFrozen(item.dependencies) && Object.isFrozen(item.prerequisites)))
@@ -223,7 +224,7 @@ test("valid dependency combinations pass dependency validation before implementa
   assert.doesNotThrow(() => validateSaasDependencies(requested))
   assert.throws(() => lockUnimplementedCapabilities(requested), error => {
     assert.equal(error.code, "SAAS_FEATURE_NOT_IMPLEMENTED")
-    assert.deepEqual(error.diagnostics.enabled.map(item => item.key), ["accounts", "database", "savedResumes"])
+    assert.deepEqual(error.diagnostics.enabled.map(item => item.key), ["accounts", "savedResumes"])
     return true
   })
 })
@@ -256,15 +257,20 @@ test("SaaS startup diagnostics expose only safe Boolean presence indicators", ()
   assert.ok(Object.values(presence).every(value => value === true))
   assert.ok(Object.isFrozen(presence))
 
-  const diagnostics = createSaasStartupDiagnostics(resolveSaasConfig({}), presence)
+  const diagnostics = createSaasStartupDiagnostics(
+    resolveSaasConfig({}),
+    presence,
+    { state: "disabled" },
+    { enabled: false, networkMode: "private", sslMode: "disable", poolMax: 5 },
+  )
   assert.equal(diagnostics.event, "saas_configuration")
   assert.equal(diagnostics.enabledCapabilityCount, 0)
   assert.equal(diagnostics.capabilities.length, 6)
   assert.ok(diagnostics.capabilities.every(capability => (
     capability.enabled === false
-    && capability.implementationStatus === "not_implemented"
     && capability.dependencyValidation === "passed"
   )))
+  assert.equal(diagnostics.capabilities.find(item => item.key === "database").implementationStatus, "connection_foundation")
   const serialized = JSON.stringify(diagnostics)
   assert.doesNotMatch(serialized, /postgres|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
 })
@@ -335,7 +341,6 @@ test("dependency and implementation matrix covers every capability combination",
 
   const implementationCases = [
     ["SAAS_ACCOUNTS_ENABLED"],
-    ["SAAS_DATABASE_ENABLED"],
     ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED"],
     ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_SAVED_RESUMES_ENABLED"],
     ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_SUBSCRIPTIONS_ENABLED"],
@@ -344,6 +349,7 @@ test("dependency and implementation matrix covers every capability combination",
   for (const enabled of implementationCases) {
     assert.throws(() => resolveSaasConfig(flags(...enabled)), error => error.code === "SAAS_FEATURE_NOT_IMPLEMENTED")
   }
+  assert.equal(resolveSaasConfig(flags("SAAS_DATABASE_ENABLED")).databaseEnabled, true)
 })
 
 test("future provider placeholders never enable SaaS capabilities in any environment", () => {

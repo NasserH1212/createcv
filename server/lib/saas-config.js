@@ -27,7 +27,7 @@ const SAAS_CAPABILITIES = Object.freeze([
     key: "database",
     envFlag: "SAAS_DATABASE_ENABLED",
     name: "Database-backed product data",
-    implementationStatus: "not_implemented",
+    implementationStatus: "connection_foundation",
     dependencies: [],
     prerequisites: [],
     serverOnly: true,
@@ -194,7 +194,7 @@ function resolveProviderPresence(env) {
   ])))
 }
 
-function createSaasStartupDiagnostics(saas, providerPresence) {
+function createSaasStartupDiagnostics(saas, providerPresence, database, databaseDiagnostics) {
   const capabilities = Object.freeze(SAAS_CAPABILITIES.map(capability => Object.freeze({
     key: capability.key,
     enabled: Boolean(saas[CONFIG_PROPERTY_BY_KEY[capability.key]]),
@@ -206,6 +206,11 @@ function createSaasStartupDiagnostics(saas, providerPresence) {
     enabledCapabilityCount: capabilities.filter(capability => capability.enabled).length,
     capabilities,
     providerConfiguration: providerPresence,
+    databaseEnabled: databaseDiagnostics.enabled,
+    databaseState: database.state,
+    databaseNetworkMode: databaseDiagnostics.networkMode,
+    databaseSslMode: databaseDiagnostics.sslMode,
+    databasePoolMax: databaseDiagnostics.poolMax,
   })
 }
 

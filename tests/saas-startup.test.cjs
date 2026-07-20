@@ -156,7 +156,7 @@ test("server starts normally when every SaaS flag is false", async () => {
 
 test("unimplemented capabilities fail before listening with deterministic output", async () => {
   await failedStartup({ SAAS_ACCOUNTS_ENABLED: "true" }, "SAAS_FEATURE_NOT_IMPLEMENTED")
-  await failedStartup({ SAAS_DATABASE_ENABLED: "true" }, "SAAS_FEATURE_NOT_IMPLEMENTED")
+  await failedStartup({ SAAS_DATABASE_ENABLED: "true", DATABASE_URL: "" }, "DATABASE_URL_REQUIRED")
   const multiple = await failedStartup({
     SAAS_ACCOUNTS_ENABLED: "true",
     SAAS_DATABASE_ENABLED: "true",

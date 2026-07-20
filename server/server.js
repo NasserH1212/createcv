@@ -26,6 +26,7 @@ const { AppError, asyncRoute, isAppError, toErrorPayload } = require("./lib/erro
 const { createQuotaStore } = require("./lib/quota-store.js")
 const { createResumeSchemaService } = require("./lib/resume-schema.js")
 const { createSaasStartupDiagnostics } = require("./lib/saas-config.js")
+const { createDatabase } = require("./lib/database.js")
 
 const VERSION = "3.0.0"
 const PUBLIC_DIR = path.join(__dirname, "..", "public")
@@ -286,6 +287,12 @@ function createApp(options = {}) {
   const app = express()
   const lifecycle = { shuttingDown: false }
   const schema = options.schemaService || createResumeSchemaService()
+  const database = options.database || createDatabase(config.database, {
+    Pool: options.DatabasePool,
+    delay: options.databaseDelay,
+    logger,
+    shutdownRequested: () => lifecycle.shuttingDown,
+  })
   const quotaStorePromise = options.quotaStore
     ? Promise.resolve(options.quotaStore)
     : createQuotaStore(config, logger)
@@ -544,14 +551,14 @@ function createApp(options = {}) {
 
   app.get("/api/health/ready", asyncRoute(async (_req, res) => {
     const store = await quotaStorePromise
-    const ready = !lifecycle.shuttingDown && staticPathsHealthy && await schema.health() && await store.health()
+    const ready = !lifecycle.shuttingDown && staticPathsHealthy && await schema.health() && await database.health() && await store.health()
     res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not_ready", version: VERSION })
   }))
 
   app.get("/api/ready", asyncRoute(async (_req, res) => {
     const store = await quotaStorePromise
     const schemaReady = await schema.health()
-    const ready = !lifecycle.shuttingDown && staticPathsHealthy && schemaReady && await store.health()
+    const ready = !lifecycle.shuttingDown && staticPathsHealthy && schemaReady && await database.health() && await store.health()
     res.status(ready ? 200 : 503).json({
       status: ready ? "ready" : "not_ready",
       schema: schemaReady,
@@ -617,6 +624,7 @@ function createApp(options = {}) {
 
   app.locals.createcv = {
     config,
+    database,
     lifecycle,
     logger,
     provider,
@@ -629,6 +637,11 @@ function createApp(options = {}) {
 
 async function closeServices(context) {
   context.provider.abortAll()
+  try {
+    await context.database.close()
+  } catch {
+    context.logger.error({ event: "database_close_failed" })
+  }
   try {
     const store = await context.quotaStorePromise
     await store.close()
@@ -666,10 +679,22 @@ function installProcessHandlers(server, context) {
   process.once("unhandledRejection", () => shutdown("unhandledRejection", 1))
 }
 
-function startServer(app) {
+async function startServer(app, options = {}) {
   const context = app.locals.createcv
-  const server = app.listen(context.config.port, context.config.host, () => {
-    context.logger.info(createSaasStartupDiagnostics(context.config.saas, context.config.saasProviderPresence))
+  let server
+  try {
+    await context.database.start()
+    server = await new Promise((resolve, reject) => {
+      const candidate = app.listen(context.config.port, context.config.host, () => resolve(candidate))
+      candidate.once("error", reject)
+    })
+    if (options.installHandlers !== false) installProcessHandlers(server, context)
+    context.logger.info(createSaasStartupDiagnostics(
+      context.config.saas,
+      context.config.saasProviderPresence,
+      context.database.snapshot(),
+      context.config.databaseDiagnostics,
+    ))
     context.logger.info({
       event: "server_started",
       host: context.config.host,
@@ -678,14 +703,17 @@ function startServer(app) {
       quotaStore: context.config.quotaMode,
       aiMode: context.config.anthropicApiKey ? "live" : "demo",
     })
-  })
-  installProcessHandlers(server, context)
-  return server
+    return server
+  } catch (error) {
+    if (server?.listening) await new Promise(resolve => server.close(resolve))
+    await closeServices(context)
+    throw error
+  }
 }
 
-function startMain() {
+async function startMain() {
   try {
-    return startServer(createApp())
+    return await startServer(createApp())
   } catch (error) {
     console.error({
       event: "server_startup_failed",
@@ -698,6 +726,6 @@ function startMain() {
 
 const app = require.main === module ? null : createApp()
 
-if (require.main === module) startMain()
+if (require.main === module) void startMain()
 
 module.exports = { app, closeServices, createApp, installProcessHandlers, startMain, startServer }
