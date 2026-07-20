@@ -1,5 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "migrations": {}
+  "migrations": {
+    "20260720142934-create-identity-session-foundation.cjs": "d00571210ecb01bc15713d7cd0281b6242331430d7c88c1d68fe52a85737bb6d"
+  }
 }
