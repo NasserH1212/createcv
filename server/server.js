@@ -486,8 +486,19 @@ function createApp(options = {}) {
       instructions: "Extract job keywords and rewrite only existing resume facts. Report missing skills; never insert them into suggested copy.",
       outputShape: '{"keywords":[],"rewrites":[{"original":"","improved":""}],"missingSkills":[],"summary":""}',
     })
-    const text = await provider.request({ ...prompt, maxTokens: 1500, signal: req.aiContext.signal })
-    return res.json(normalizeOptimize(parseModelJson(text)))
+    const providerResult = await provider.request({
+      ...prompt, maxTokens: 1500, signal: req.aiContext.signal, includeMetadata: true,
+    })
+    try {
+      return res.json(normalizeOptimize(parseModelJson(providerResult.text), {
+        resume: aiResume, jobDescription,
+      }))
+    } catch (error) {
+      if (isAppError(error)) {
+        error.diagnostics = Object.freeze({ ...providerResult.diagnostics, stage: "optimize_output_validation" })
+      }
+      throw error
+    }
   }))
 
   app.post("/api/tailor-resume", ...aiMiddleware, asyncRoute(async (req, res) => {
@@ -509,8 +520,17 @@ function createApp(options = {}) {
       instructions: "Assess the current match and suggest factual changes. Missing requirements are recommendations, not facts to insert.",
       outputShape: '{"matchScore":0,"missingKeywords":[],"presentKeywords":[],"suggestedSummary":"","suggestedSkills":"","suggestedExperience":""}',
     })
-    const text = await provider.request({ ...prompt, maxTokens: 1000, signal: req.aiContext.signal })
-    return res.json(normalizeTailor(parseModelJson(text), resume))
+    const providerResult = await provider.request({
+      ...prompt, maxTokens: 1000, signal: req.aiContext.signal, includeMetadata: true,
+    })
+    try {
+      return res.json(normalizeTailor(parseModelJson(providerResult.text), resume, { jobDescription }))
+    } catch (error) {
+      if (isAppError(error)) {
+        error.diagnostics = Object.freeze({ ...providerResult.diagnostics, stage: "tailor_output_validation" })
+      }
+      throw error
+    }
   }))
 
   app.get("/api/health", (_req, res) => {

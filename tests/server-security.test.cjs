@@ -382,6 +382,134 @@ test("onboarding, optimization, and tailoring validate live provider output", as
   }
 })
 
+test("Job Match rejects unsupported claims while preserving grounded copy and recommendations", async () => {
+  const baseTailor = {
+    matchScore: 75,
+    missingKeywords: [],
+    presentKeywords: ["research"],
+    suggestedSummary: "Product designer focused on clear research outcomes.",
+    suggestedSkills: "Research, Prototyping",
+    suggestedExperience: "Led verified research.",
+  }
+  const cases = [
+    {
+      name: "English tool claim",
+      output: { ...baseTailor, missingKeywords: ["REST APIs"], suggestedExperience: "Built REST APIs for customers." },
+      jobDescription: "Seeking a designer who has built REST APIs for customers.",
+      status: 502,
+    },
+    {
+      name: "English numeric claim",
+      output: { ...baseTailor, suggestedExperience: "Improved research delivery by 37%." },
+      jobDescription: "Seeking a designer who can improve research delivery outcomes.",
+      status: 502,
+    },
+    {
+      name: "Arabic unsupported tool claim",
+      output: { ...baseTailor, suggestedSummary: "مصمم منتجات استخدم دوكر لتسليم الحلول." },
+      jobDescription: "نبحث عن مصمم منتجات لديه خبرة عملية باستخدام دوكر ضمن فرق المنتجات.",
+      status: 502,
+      lang: "ar",
+    },
+    {
+      name: "grounded technology",
+      resume: { ...SAMPLE_RESUME, skills: "Research, Prototyping, Git" },
+      output: { ...baseTailor, presentKeywords: ["Git"], suggestedSkills: "Research, Git" },
+      jobDescription: "Seeking a designer with research and Git experience.",
+      status: 200,
+    },
+    {
+      name: "requirement as recommendation",
+      output: { ...baseTailor, missingKeywords: ["SQL"] },
+      jobDescription: "Seeking a designer with research and SQL experience.",
+      status: 200,
+    },
+    {
+      name: "requirement asserted as experience",
+      output: { ...baseTailor, missingKeywords: ["SQL"], suggestedExperience: "Built SQL services for research teams." },
+      jobDescription: "Seeking a designer with research and SQL experience.",
+      status: 502,
+    },
+    {
+      name: "generic language improvement",
+      output: baseTailor,
+      jobDescription: "Seeking a product designer with strong research communication.",
+      status: 200,
+    },
+  ]
+
+  for (const item of cases) {
+    const fixture = await startIsolated({ fetchImpl: async () => providerResponse(item.output) })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/tailor-resume", {
+        lang: item.lang || "en",
+        resumeData: item.resume || SAMPLE_RESUME,
+        jobDescription: item.jobDescription,
+      })
+      assert.equal(response.status, item.status, item.name)
+      const body = await response.json()
+      if (item.status === 502) assert.equal(body.code, "AI_PROVIDER_UNGROUNDED_RESPONSE", item.name)
+      else assert.equal(body.matchScore, 75, item.name)
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
+test("grounding failures expose no resume, job, provider output, or sensitive logs", async () => {
+  const logs = []
+  const privateOutput = "Built Snowflake pipelines for Private Falcon with 93% accuracy."
+  const fixture = await startIsolated({
+    logger: { info() {}, warn() {}, error(event) { logs.push(event) } },
+    fetchImpl: async () => providerResponse({
+      matchScore: 90,
+      missingKeywords: ["Snowflake"],
+      presentKeywords: [],
+      suggestedSummary: privateOutput,
+      suggestedSkills: "Snowflake",
+      suggestedExperience: privateOutput,
+    }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/tailor-resume", {
+      lang: "en",
+      resumeData: SAMPLE_RESUME,
+      jobDescription: "Private Falcon requires Snowflake pipeline delivery experience.",
+    })
+    assert.equal(response.status, 502)
+    const body = await response.json()
+    assert.equal(body.code, "AI_PROVIDER_UNGROUNDED_RESPONSE")
+    assert.doesNotMatch(JSON.stringify(body), /Private Falcon|Snowflake|93%|Private Person|private@example/u)
+    const serializedLogs = JSON.stringify(logs)
+    assert.match(serializedLogs, /tailor_output_validation/u)
+    assert.doesNotMatch(serializedLogs, /Private Falcon|Snowflake|93%|Private Person|private@example/u)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test("resume optimization rejects unsupported numeric claims", async () => {
+  const fixture = await startIsolated({
+    fetchImpl: async () => providerResponse({
+      keywords: ["research"],
+      rewrites: [{ original: "Led verified research.", improved: "Improved research outcomes by 61%." }],
+      missingSkills: [],
+      summary: "Product designer with verified research experience.",
+    }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/optimize-resume", {
+      lang: "en",
+      resumeData: SAMPLE_RESUME,
+      jobDescription: "Seeking a designer with strong research experience and communication.",
+    })
+    assert.equal(response.status, 502)
+    assert.equal((await response.json()).code, "AI_PROVIDER_UNGROUNDED_RESPONSE")
+  } finally {
+    await fixture.close()
+  }
+})
+
 test("Writer uses provider-compatible structured output and verified source facts", async () => {
   let providerRequest
   const fixture = await startIsolated({

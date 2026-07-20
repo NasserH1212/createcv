@@ -86,7 +86,90 @@ function factTokens(value) {
 }
 
 function numericClaims(value) {
-  return new Set(String(value || "").match(/\p{N}+(?:[.,]\p{N}+)*(?:\s*%)?/gu) || [])
+  const normalized = String(value || "")
+    .replace(/[٠-٩]/gu, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+    .replace(/[۰-۹]/gu, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/،/gu, ",")
+  return new Set(normalized.match(/\d+(?:[.,]\d+)*(?:\s*%)?/gu) || [])
+}
+
+const DISTINCTIVE_CLAIM_TERMS = Object.freeze([
+  "agile", "angular", "ansible", "aws", "azure", "c#", "c++", "cissp", "cobit",
+  "docker", "dotnet", "figma", "firebase", "git", "github", "gitlab", "graphql",
+  "html", "iso 27001", "itil", "java", "javascript", "jira", "kubernetes", "linux",
+  "mongodb", "mysql", "next.js", "node.js", "oracle", "php", "postgresql", "power bi",
+  "python", "react", "redis", "rest api", "salesforce", "sap", "scrum", "six sigma",
+  "snowflake", "sql", "swift", "tableau", "terraform", "typescript", "vue",
+  "أجايل", "أوراكل", "جافا", "جافاسكربت", "دوكر", "سكرم", "سيجما", "كوبيرنيتس",
+  "لينكس", "منهجية أجايل",
+])
+
+function groundingText(value) {
+  return String(value || "")
+    .toLocaleLowerCase("en")
+    .replace(/\.net/gu, " dotnet ")
+    .replace(/c\+\+/gu, " cplusplus ")
+    .replace(/c#/gu, " csharp ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/\s+/gu, " ")
+}
+
+function groundingTokens(value) {
+  return groundingText(value).split(" ").filter(Boolean).map(token => {
+    if (!/^[a-z]+$/u.test(token) || token.length < 4) return token
+    if (token.endsWith("ies") && token.length > 4) return `${token.slice(0, -3)}y`
+    if (token.endsWith("es") && token.length > 4) return token.slice(0, -2)
+    if (token.endsWith("s") && !token.endsWith("ss")) return token.slice(0, -1)
+    return token
+  })
+}
+
+function includesGroundingTerm(value, term) {
+  const haystack = ` ${groundingTokens(value).join(" ")} `
+  const needle = groundingTokens(term).join(" ")
+  return Boolean(needle) && haystack.includes(` ${needle} `)
+}
+
+function collectText(value, output = []) {
+  if (typeof value === "string") output.push(value)
+  else if (Array.isArray(value)) value.forEach(item => collectText(item, output))
+  else if (value && typeof value === "object") Object.values(value).forEach(item => collectText(item, output))
+  return output
+}
+
+function distinctiveJobTerms(jobDescription) {
+  const terms = new Set(DISTINCTIVE_CLAIM_TERMS.filter(term => includesGroundingTerm(jobDescription, term)))
+  const rawTokens = String(jobDescription || "").match(/[\p{L}\p{N}.+#-]+/gu) || []
+  rawTokens.forEach(token => {
+    const latin = /[A-Za-z]/u.test(token)
+    const acronym = latin && /^[A-Z][A-Z0-9.+#-]{1,}$/u.test(token)
+    const productStyle = latin && (/[a-z][A-Z]/u.test(token) || /[.+#]/u.test(token) || /\d/u.test(token))
+    if (acronym || productStyle) terms.add(token)
+  })
+  return terms
+}
+
+function assertGroundedClaims({ resume, jobDescription = "", claims, missingTerms = [] }) {
+  const resumeText = collectText(resume).join("\n")
+  const claimText = collectText(claims).join("\n")
+  const resumeNumbers = numericClaims(resumeText)
+  const unsupportedNumber = [...numericClaims(claimText)].some(number => !resumeNumbers.has(number))
+  if (unsupportedNumber) {
+    throw new AppError(502, "AI_PROVIDER_UNGROUNDED_RESPONSE", "The AI provider returned an unsupported response.")
+  }
+
+  const protectedTerms = new Set([
+    ...DISTINCTIVE_CLAIM_TERMS.filter(term => includesGroundingTerm(claimText, term)),
+    ...[...distinctiveJobTerms(jobDescription)].filter(term => includesGroundingTerm(claimText, term)),
+    ...missingTerms.filter(term => includesGroundingTerm(claimText, term)),
+  ])
+  const unsupportedTerm = [...protectedTerms].some(term => (
+    !includesGroundingTerm(resumeText, term)
+  ))
+  if (unsupportedTerm) {
+    throw new AppError(502, "AI_PROVIDER_UNGROUNDED_RESPONSE", "The AI provider returned an unsupported response.")
+  }
 }
 
 function normalizeDescription(data, source = {}) {
@@ -153,17 +236,24 @@ function normalizeOnboarding(data) {
   return result
 }
 
-function normalizeOptimize(data) {
-  return {
+function normalizeOptimize(data, context = {}) {
+  const result = {
     keywords: strings(data.keywords, { maxItems: 12, maxLength: 120 }),
     rewrites: rewrites(data.rewrites),
     missingSkills: strings(data.missingSkills, { maxItems: 12, maxLength: 120 }),
     summary: string(data.summary, 600),
   }
+  assertGroundedClaims({
+    resume: context.resume,
+    jobDescription: context.jobDescription,
+    claims: { summary: result.summary, rewrites: result.rewrites.map(item => item.improved) },
+    missingTerms: result.missingSkills,
+  })
+  return result
 }
 
-function normalizeTailor(data, resume) {
-  return {
+function normalizeTailor(data, resume, context = {}) {
+  const result = {
     matchScore: score(data.matchScore),
     missingKeywords: strings(data.missingKeywords, { maxItems: 10, maxLength: 120 }),
     presentKeywords: strings(data.presentKeywords, { maxItems: 10, maxLength: 120 }),
@@ -174,6 +264,18 @@ function normalizeTailor(data, resume) {
     suggestedExperience: string(data.suggestedExperience, 2000),
     currentExperience: resume.experience?.[0]?.desc || "",
   }
+  assertGroundedClaims({
+    resume,
+    jobDescription: context.jobDescription,
+    claims: {
+      suggestedSummary: result.suggestedSummary,
+      suggestedSkills: result.suggestedSkills,
+      suggestedExperience: result.suggestedExperience,
+      presentKeywords: result.presentKeywords,
+    },
+    missingTerms: result.missingKeywords,
+  })
+  return result
 }
 
 module.exports = {
