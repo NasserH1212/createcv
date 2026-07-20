@@ -3,6 +3,7 @@
 const { AppError } = require("./errors.js")
 const { databaseConfigDiagnostics, readDatabaseConfig } = require("./database-config.js")
 const { resolveProviderPresence, resolveSaasConfig } = require("./saas-config.js")
+const { readSessionPolicy } = require("./session-policy.js")
 
 function parseInteger(env, name, fallback, { min, max }) {
   const raw = env[name]
@@ -103,6 +104,7 @@ function readConfig(env = process.env) {
   }
   const saas = resolveSaasConfig(env)
   const database = readDatabaseConfig(env, { enabled: saas.databaseEnabled, nodeEnv })
+  const sessionPolicy = readSessionPolicy(env, nodeEnv)
 
   return Object.freeze({
     nodeEnv,
@@ -133,6 +135,7 @@ function readConfig(env = process.env) {
     saasProviderPresence: resolveProviderPresence(env),
     database,
     databaseDiagnostics: databaseConfigDiagnostics(database),
+    sessionPolicy,
   })
 }
 
