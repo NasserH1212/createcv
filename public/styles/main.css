@@ -499,6 +499,17 @@ html[dir="rtl"] .brand-title { font-family: var(--font-ar-display); font-size: 1
   gap: 6px;
   min-width: 0;
 }
+.export-print-guidance {
+  margin-block: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .topbar-divider {
   width: 1px;
   height: 26px;
@@ -3293,7 +3304,7 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
     print-color-adjust: exact;
   }
 
-  .topbar, .hero, .editor-panel, .site-footer,
+  .topbar, .hero, .editor-panel, .site-footer, .export-print-guidance,
   .ai-panel, .modal-overlay, .toast-container,
   .mobile-preview-bar, .onboarding-overlay,
   .shared-view-banner, .share-modal, .tailor-modal,

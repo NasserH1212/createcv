@@ -248,7 +248,7 @@ function applyTranslation(lang) {
     "cvSummaryHeading","cvEducationHeading","cvExperienceHeading",
     "cvProjectsHeading","cvSkillsHeading","cvCertificationsHeading","cvLanguagesHeading",
     "aiPanelTitle","aiLoadingText","aiEmptyText","aiEmptyDescription",
-    "tailorActionLabel","shareActionLabel","aiActionLabel","exportActionLabel",
+    "tailorActionLabel","shareActionLabel","aiActionLabel","exportActionLabel","exportPrintGuidance",
     "sampleMenuLabel","clearMenuLabel",
     "sharedViewTitle","sharedViewDescription","wizardPrivacyNote",
     "skipLinkLabel","exitSharedBtnLabel","makeCopyBtnLabel",
