@@ -3260,17 +3260,18 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
 }
 
 @media print {
-  /* Section headings must never be orphaned from their first item,
-     and individual entries must not be sliced across pages. */
+  /* Keep headings with the content that follows without making a potentially
+     long section or experience entry permanently unbreakable. */
   .resume-section h3 {
     break-after: avoid;
     page-break-after: avoid;
   }
-  .resume-item,
   .resume-header {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+  .resume-item { break-inside: auto; page-break-inside: auto; }
+  .resume-item-head { break-after: avoid; page-break-after: avoid; }
   .resume-section {
     break-inside: auto;
   }
@@ -3362,9 +3363,12 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
     box-shadow: none !important;
     width: 100% !important;
     max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
     min-height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
     border-radius: 0 !important;
     font-size: 11pt !important;
     font-family: var(--font-resume) !important;
@@ -3374,6 +3378,9 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
     transform: none !important;
     zoom: 1 !important;
   }
+
+  .resume-paper,
+  .resume-paper * { overflow-wrap: anywhere; }
 
   html[dir="rtl"] .resume-paper { font-family: var(--font-resume-ar) !important; }
   .resume-paper a { color: inherit !important; text-decoration: none !important; }

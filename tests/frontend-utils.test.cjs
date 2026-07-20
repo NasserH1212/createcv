@@ -426,3 +426,24 @@ test("print CSS isolates the existing resume preview from application UI", () =>
   assert.match(printCss, /html, body\s*\{[\s\S]*?background:\s*#fff\s*!important;/u)
   assert.doesNotMatch(pdfSource, /\.remove\(|removeChild\(|replaceChildren\(/u)
 })
+
+test("print CSS uses an A4 multi-page model without clipping long entries", () => {
+  const css = readSource("public/styles/main.css")
+  const pageCss = css.slice(css.indexOf("@page"), css.indexOf("@media print"))
+  const printCss = css.slice(css.indexOf("@media print"))
+  const paperRule = printCss.match(/\.resume-paper\s*\{([\s\S]*?)\n\s*\}/u)?.[1] || ""
+
+  assert.match(pageCss, /size:\s*A4\s*;/u)
+  assert.match(pageCss, /margin:\s*18mm\s+18mm\s+16mm\s*;/u)
+  assert.match(paperRule, /height:\s*auto\s*!important;/u)
+  assert.match(paperRule, /max-height:\s*none\s*!important;/u)
+  assert.match(paperRule, /overflow:\s*visible\s*!important;/u)
+  assert.match(paperRule, /transform:\s*none\s*!important;/u)
+  assert.match(paperRule, /zoom:\s*1\s*!important;/u)
+  assert.doesNotMatch(paperRule, /297mm/u)
+  assert.match(printCss, /\.resume-section\s+h3\s*\{[^}]*break-after:\s*avoid/u)
+  assert.match(printCss, /\.resume-item\s*\{[^}]*break-inside:\s*auto/u)
+  assert.match(printCss, /\.resume-item-head\s*\{[^}]*break-after:\s*avoid/u)
+  assert.match(printCss, /\.tag-list\s*\{[^}]*break-inside:\s*avoid/u)
+  assert.match(printCss, /\.resume-paper\s*,\s*\.resume-paper\s+\*\s*\{\s*overflow-wrap:\s*anywhere/u)
+})
