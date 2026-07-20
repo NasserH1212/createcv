@@ -412,3 +412,17 @@ test("print export preserves text flow and restores page state", async () => {
   assert.equal(panel.style.display, "none")
   assert.equal(header.style.display, "flex")
 })
+
+test("print CSS isolates the existing resume preview from application UI", () => {
+  const css = readSource("public/styles/main.css")
+  const pdfSource = readSource("src/modules/Pdf.js")
+  const printCss = css.slice(css.indexOf("@media print"))
+
+  assert.match(printCss, /#mainApp\s*>\s*:not\(#previewPanel\)\s*\{\s*display:\s*none\s*!important;/u)
+  assert.match(printCss, /\.topbar[^}]*\.editor-panel[^}]*\.toast-container[^}]*display:\s*none\s*!important;/su)
+  assert.match(printCss, /\.panel-header[\s\S]*?display:\s*none\s*!important;/u)
+  assert.match(printCss, /\.resume-paper\s*\{[\s\S]*?display:\s*block\s*!important;/u)
+  assert.match(printCss, /\.resume-paper\s*\{[\s\S]*?box-shadow:\s*none\s*!important;/u)
+  assert.match(printCss, /html, body\s*\{[\s\S]*?background:\s*#fff\s*!important;/u)
+  assert.doesNotMatch(pdfSource, /\.remove\(|removeChild\(|replaceChildren\(/u)
+})

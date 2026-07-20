@@ -3298,6 +3298,10 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
   .shared-view-banner, .share-modal, .tailor-modal,
   .confirm-dialog, .confirm-overlay, .preview-actions { display: none !important; }
 
+  /* Structural guard: only the confirmed preview branch may contribute to
+     print layout, even if a new application panel is added later. */
+  #mainApp > :not(#previewPanel) { display: none !important; }
+
   .container,
   body.shared-view .app-layout,
   .app-layout {
@@ -3353,6 +3357,7 @@ html[dir="rtl"] .resume-section h3 { letter-spacing: 0; }
   }
 
   .resume-paper {
+    display: block !important;
     position: static !important;
     box-shadow: none !important;
     width: 100% !important;
