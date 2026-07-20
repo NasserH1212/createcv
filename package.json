@@ -14,6 +14,12 @@
     "test:html": "html-validate \"public/*.html\"",
     "test:e2e": "playwright test",
     "test:a11y": "playwright test tests/e2e/accessibility.spec.cjs",
+    "migrate:check": "node scripts/migrations/run.cjs check",
+    "migrate:create": "node scripts/migrations/run.cjs create",
+    "migrate:manifest": "node scripts/migrations/run.cjs manifest",
+    "migrate:dry-run": "node scripts/migrations/run.cjs dry-run",
+    "migrate:up": "node scripts/migrations/run.cjs up",
+    "migrate:down": "node scripts/migrations/run.cjs down",
     "check": "npm run lint && npm test && npm run test:html"
   },
   "dependencies": {
