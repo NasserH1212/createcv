@@ -8,7 +8,10 @@ const path = require("node:path")
 const {
   AUTHORIZATION_PREREQUISITE,
   getSaasCapabilityRegistry,
+  parseStrictBoolean,
+  resolveSaasConfig,
 } = require("../server/lib/saas-config.js")
+const { readConfig } = require("../server/lib/config.js")
 
 const EXPECTED_FLAGS = [
   "SAAS_ACCOUNTS_ENABLED",
@@ -85,4 +88,59 @@ test("SaaS environment flags do not appear in client files", () => {
     const content = fs.readFileSync(file, "utf8")
     for (const flag of EXPECTED_FLAGS) assert.doesNotMatch(content, new RegExp(flag, "u"), file)
   }
+})
+
+test("strict SaaS Boolean parsing accepts only trimmed true and false strings", () => {
+  for (const value of [undefined, "", "   ", "false", " FALSE "]) {
+    assert.equal(parseStrictBoolean({ FLAG: value }, "FLAG"), false)
+  }
+  for (const value of ["true", " TRUE ", "TrUe"]) {
+    assert.equal(parseStrictBoolean({ FLAG: value }, "FLAG"), true)
+  }
+})
+
+test("strict SaaS Boolean parsing rejects coercions without reflecting supplied values", () => {
+  const invalidValues = [
+    "yes", "no", "on", "off", "1", "0", "enabled", "disabled", "null", "undefined",
+    "tru", "true false", "[]", "{}", 1, 0, true, false, ["true"], { value: "true" },
+  ]
+  for (const value of invalidValues) {
+    assert.throws(
+      () => parseStrictBoolean({ SAAS_ACCOUNTS_ENABLED: value }, "SAAS_ACCOUNTS_ENABLED"),
+      error => {
+        assert.equal(error.code, "CONFIG_INVALID_BOOLEAN")
+        assert.equal(error.expose, false)
+        assert.match(error.message, /SAAS_ACCOUNTS_ENABLED/u)
+        assert.match(error.message, /Boolean/u)
+        assert.doesNotMatch(error.message, new RegExp(String(value).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"))
+        return true
+      },
+    )
+  }
+})
+
+test("resolved SaaS configuration is frozen, disabled by default, and implementation-locked", () => {
+  const expected = {
+    accountsEnabled: false,
+    databaseEnabled: false,
+    savedResumesEnabled: false,
+    subscriptionsEnabled: false,
+    fileStorageEnabled: false,
+    adminEnabled: false,
+  }
+  assert.deepEqual(resolveSaasConfig({}), expected)
+  assert.deepEqual(resolveSaasConfig(Object.fromEntries(EXPECTED_FLAGS.map(flag => [flag, "true"]))), expected)
+  assert.ok(Object.isFrozen(resolveSaasConfig({})))
+  assert.throws(() => { resolveSaasConfig({}).accountsEnabled = true }, TypeError)
+})
+
+test("existing configuration resolves SaaS flags once without NODE_ENV inference", () => {
+  const config = readConfig({ NODE_ENV: "production" })
+  assert.ok(Object.isFrozen(config))
+  assert.ok(Object.isFrozen(config.saas))
+  assert.deepEqual(config.saas, resolveSaasConfig({}))
+  assert.throws(
+    () => readConfig({ SAAS_DATABASE_ENABLED: "enabled" }),
+    error => error.code === "CONFIG_INVALID_BOOLEAN" && error.expose === false,
+  )
 })

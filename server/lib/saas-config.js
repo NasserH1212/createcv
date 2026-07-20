@@ -1,5 +1,7 @@
 "use strict"
 
+const { AppError } = require("./errors.js")
+
 const AUTHORIZATION_PREREQUISITE = "authorization_implementation"
 
 function freezeCapability(capability) {
@@ -73,6 +75,53 @@ const SAAS_CAPABILITIES = Object.freeze([
   }),
 ])
 
+const CONFIG_PROPERTY_BY_KEY = Object.freeze({
+  accounts: "accountsEnabled",
+  database: "databaseEnabled",
+  savedResumes: "savedResumesEnabled",
+  subscriptions: "subscriptionsEnabled",
+  fileStorage: "fileStorageEnabled",
+  admin: "adminEnabled",
+})
+
+function invalidBoolean(name) {
+  return new AppError(500, "CONFIG_INVALID_BOOLEAN", `Invalid ${name}. Expected a Boolean value.`, { expose: false })
+}
+
+function parseStrictBoolean(env, name) {
+  const raw = env[name]
+  if (raw === undefined) return false
+  if (typeof raw !== "string") throw invalidBoolean(name)
+  const value = raw.trim().toLowerCase()
+  if (value === "") return false
+  if (value === "true") return true
+  if (value === "false") return false
+  throw invalidBoolean(name)
+}
+
+function resolveSaasConfig(env) {
+  const requested = new Map(SAAS_CAPABILITIES.map(capability => [
+    capability.key,
+    parseStrictBoolean(env, capability.envFlag),
+  ]))
+  const effective = new Map()
+
+  function isEnabled(capability) {
+    if (effective.has(capability.key)) return effective.get(capability.key)
+    const enabled = requested.get(capability.key)
+      && capability.implementationStatus !== "not_implemented"
+      && capability.prerequisites.length === 0
+      && capability.dependencies.every(dependency => isEnabled(SAAS_CAPABILITIES.find(item => item.key === dependency)))
+    effective.set(capability.key, enabled)
+    return enabled
+  }
+
+  return Object.freeze(Object.fromEntries(SAAS_CAPABILITIES.map(capability => [
+    CONFIG_PROPERTY_BY_KEY[capability.key],
+    isEnabled(capability),
+  ])))
+}
+
 function getSaasCapabilityRegistry() {
   return SAAS_CAPABILITIES
 }
@@ -80,4 +129,6 @@ function getSaasCapabilityRegistry() {
 module.exports = {
   AUTHORIZATION_PREREQUISITE,
   getSaasCapabilityRegistry,
+  parseStrictBoolean,
+  resolveSaasConfig,
 }

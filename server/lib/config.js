@@ -1,6 +1,7 @@
 "use strict"
 
 const { AppError } = require("./errors.js")
+const { resolveSaasConfig } = require("./saas-config.js")
 
 function parseInteger(env, name, fallback, { min, max }) {
   const raw = env[name]
@@ -125,6 +126,7 @@ function readConfig(env = process.env) {
     anthropicApiKey: env.ANTHROPIC_API_KEY || "",
     anthropicModel,
     cspUnsafeInline: parseBoolean(env, "CSP_ALLOW_UNSAFE_INLINE", false),
+    saas: resolveSaasConfig(env),
   })
 }
 
