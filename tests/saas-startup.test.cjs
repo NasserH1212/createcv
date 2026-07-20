@@ -61,6 +61,27 @@ function spawnServer(env) {
   return { child, output: () => output }
 }
 
+async function waitForServer(port, output, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      return await fetch(`http://127.0.0.1:${port}/api/health/ready`)
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+  }
+  assert.fail(`Server did not become ready: ${output()}`)
+}
+
+async function stopServer(fixture, port) {
+  if (fixture.child.exitCode === null && fixture.child.signalCode === null) fixture.child.kill("SIGTERM")
+  const result = fixture.child.exitCode !== null || fixture.child.signalCode !== null
+    ? { code: fixture.child.exitCode, signal: fixture.child.signalCode }
+    : await waitForExit(fixture.child)
+  assert.ok(result.code === 0 || (process.platform === "win32" && result.code === null))
+  await assertPortClosed(port)
+}
+
 async function waitForExit(child, timeoutMs = 4000) {
   return await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -110,37 +131,27 @@ test("server starts normally with SaaS flags absent and shuts down cleanly", asy
   const env = childEnv(port)
   for (const flag of SAAS_FLAGS) delete env[flag]
   const fixture = spawnServer(env)
-  const deadline = Date.now() + 4000
-  let response
-  while (Date.now() < deadline) {
-    try {
-      response = await fetch(`http://127.0.0.1:${port}/api/health/ready`)
-      break
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, 25))
-    }
+  try {
+    assert.equal((await waitForServer(port, fixture.output)).status, 200)
+  } finally {
+    await stopServer(fixture, port)
   }
-  assert.equal(response?.status, 200, fixture.output())
-  fixture.child.kill("SIGTERM")
-  const result = await waitForExit(fixture.child)
-  assert.ok(result.code === 0 || (process.platform === "win32" && result.code === null))
-  await assertPortClosed(port)
 })
 
 test("server starts normally when every SaaS flag is false", async () => {
   const port = await ephemeralPort()
   const fixture = spawnServer(childEnv(port))
-  const deadline = Date.now() + 4000
-  while (!/server_started/u.test(fixture.output()) && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 25))
+  try {
+    const deadline = Date.now() + 4000
+    while (!/server_started/u.test(fixture.output()) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    assert.match(fixture.output(), /server_started/u)
+    assert.equal((fixture.output().match(/saas_configuration/gu) || []).length, 1)
+    assert.doesNotMatch(fixture.output(), /synthetic|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
+  } finally {
+    await stopServer(fixture, port)
   }
-  assert.match(fixture.output(), /server_started/u)
-  assert.equal((fixture.output().match(/saas_configuration/gu) || []).length, 1)
-  assert.doesNotMatch(fixture.output(), /synthetic|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
-  fixture.child.kill("SIGTERM")
-  const result = await waitForExit(fixture.child)
-  assert.ok(result.code === 0 || (process.platform === "win32" && result.code === null))
-  await assertPortClosed(port)
 })
 
 test("unimplemented capabilities fail before listening with deterministic output", async () => {
@@ -164,4 +175,70 @@ test("parsing and dependency errors take precedence over implementation locking"
     SAAS_SAVED_RESUMES_ENABLED: "true",
   }, "CONFIG_INVALID_BOOLEAN")
   await failedStartup({ SAAS_SAVED_RESUMES_ENABLED: "true" }, "SAAS_FEATURE_DEPENDENCY_ERROR")
+})
+
+test("development, test, and production start safely with disabled SaaS configuration", async () => {
+  for (const nodeEnv of ["development", "test", "production"]) {
+    const port = await ephemeralPort()
+    const fixture = spawnServer(childEnv(port, { NODE_ENV: nodeEnv }))
+    try {
+      const readiness = await waitForServer(port, fixture.output)
+      assert.equal(readiness.status, 200)
+      const health = await fetch(`http://127.0.0.1:${port}/api/health`)
+      assert.deepEqual(await health.json(), { status: "ok", version: "3.0.0", ai: false })
+      const publicOutput = `${fixture.output()} ${await readiness.text()}`
+      assert.doesNotMatch(publicOutput, /synthetic|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
+    } finally {
+      await stopServer(fixture, port)
+    }
+  }
+})
+
+test("HTTP and browser-like input channels cannot alter startup-resolved SaaS capabilities", async () => {
+  const port = await ephemeralPort()
+  const fixture = spawnServer(childEnv(port))
+  const baseUrl = `http://127.0.0.1:${port}`
+  try {
+    assert.equal((await waitForServer(port, fixture.output)).status, 200)
+    const channelHeaders = {
+      "X-SaaS-Accounts-Enabled": "true",
+      Cookie: "SAAS_DATABASE_ENABLED=true",
+      "User-Agent": "SAAS_SAVED_RESUMES_ENABLED=true",
+      Referer: `${baseUrl}/SAAS_SUBSCRIPTIONS_ENABLED/true`,
+      Origin: baseUrl,
+    }
+    const pathResponse = await fetch(
+      `${baseUrl}/SAAS_ADMIN_ENABLED/true?SAAS_ACCOUNTS_ENABLED=true&SAAS_DATABASE_ENABLED=true`,
+      { headers: channelHeaders },
+    )
+    assert.equal(pathResponse.status, 404)
+
+    const jsonResponse = await fetch(`${baseUrl}/api/not-a-feature?SAAS_DATABASE_ENABLED=true`, {
+      method: "POST",
+      headers: { ...channelHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        SAAS_ACCOUNTS_ENABLED: true,
+        syntheticValue: SYNTHETIC_SECRET,
+        localStorage: { SAAS_DATABASE_ENABLED: "true" },
+        sessionStorage: { SAAS_SAVED_RESUMES_ENABLED: "true" },
+      }),
+    })
+    assert.equal(jsonResponse.status, 404)
+    assert.doesNotMatch(await jsonResponse.text(), /synthetic|päss|token=|سري/iu)
+
+    const formResponse = await fetch(`${baseUrl}/api/not-a-feature`, {
+      method: "POST",
+      headers: { ...channelHeaders, "Content-Type": "application/x-www-form-urlencoded" },
+      body: "SAAS_ACCOUNTS_ENABLED=true&SAAS_DATABASE_ENABLED=true",
+    })
+    assert.equal(formResponse.status, 415)
+    assert.doesNotMatch(await formResponse.text(), /synthetic|päss|token=|سري/iu)
+
+    assert.deepEqual(await (await fetch(`${baseUrl}/api/health`)).json(), {
+      status: "ok", version: "3.0.0", ai: false,
+    })
+    assert.equal((await fetch(`${baseUrl}/api/health/ready`)).status, 200)
+  } finally {
+    await stopServer(fixture, port)
+  }
 })

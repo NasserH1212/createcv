@@ -268,3 +268,98 @@ test("SaaS startup diagnostics expose only safe Boolean presence indicators", ()
   const serialized = JSON.stringify(diagnostics)
   assert.doesNotMatch(serialized, /postgres|päss|token=|سري|INJECTED|DATABASE_URL|AUTH_CLIENT_SECRET/iu)
 })
+
+test("SaaS validation contract is identical across development, test, and production", () => {
+  const environments = ["development", "test", "production"]
+  const disabled = {
+    accountsEnabled: false,
+    databaseEnabled: false,
+    savedResumesEnabled: false,
+    subscriptionsEnabled: false,
+    fileStorageEnabled: false,
+    adminEnabled: false,
+  }
+  for (const nodeEnv of environments) {
+    assert.deepEqual(readConfig({ NODE_ENV: nodeEnv }).saas, disabled, `${nodeEnv}: absent`)
+    assert.deepEqual(readConfig({ NODE_ENV: nodeEnv, ...flags() }).saas, disabled, `${nodeEnv}: false`)
+    assert.deepEqual(readConfig({
+      NODE_ENV: nodeEnv,
+      ...Object.fromEntries(EXPECTED_FLAGS.map(flag => [flag, " \t "])),
+    }).saas, disabled, `${nodeEnv}: empty`)
+
+    assert.throws(
+      () => readConfig({ NODE_ENV: nodeEnv, SAAS_ACCOUNTS_ENABLED: " TrUe " }),
+      error => error.code === "SAAS_FEATURE_NOT_IMPLEMENTED",
+      `${nodeEnv}: case and whitespace`,
+    )
+    assert.throws(
+      () => readConfig({
+        NODE_ENV: nodeEnv,
+        SAAS_ACCOUNTS_ENABLED: "invalid",
+        SAAS_SAVED_RESUMES_ENABLED: "true",
+      }),
+      error => error.code === "CONFIG_INVALID_BOOLEAN",
+      `${nodeEnv}: parsing precedence`,
+    )
+    assert.throws(
+      () => readConfig({ NODE_ENV: nodeEnv, SAAS_SAVED_RESUMES_ENABLED: "true" }),
+      error => error.code === "SAAS_FEATURE_DEPENDENCY_ERROR",
+      `${nodeEnv}: dependency precedence`,
+    )
+    assert.throws(
+      () => readConfig({
+        NODE_ENV: nodeEnv,
+        SAAS_ACCOUNTS_ENABLED: "true",
+        SAAS_DATABASE_ENABLED: "true",
+        SAAS_SAVED_RESUMES_ENABLED: "true",
+      }),
+      error => error.code === "SAAS_FEATURE_NOT_IMPLEMENTED",
+      `${nodeEnv}: implementation lock`,
+    )
+  }
+})
+
+test("dependency and implementation matrix covers every capability combination", () => {
+  const dependencyCases = [
+    ["SAAS_SAVED_RESUMES_ENABLED"],
+    ["SAAS_SUBSCRIPTIONS_ENABLED"],
+    ["SAAS_FILE_STORAGE_ENABLED"],
+    ["SAAS_ADMIN_ENABLED"],
+    ["SAAS_ACCOUNTS_ENABLED", "SAAS_SAVED_RESUMES_ENABLED"],
+    ["SAAS_DATABASE_ENABLED", "SAAS_SUBSCRIPTIONS_ENABLED"],
+    ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_ADMIN_ENABLED"],
+  ]
+  for (const enabled of dependencyCases) {
+    assert.throws(() => resolveSaasConfig(flags(...enabled)), error => error.code === "SAAS_FEATURE_DEPENDENCY_ERROR")
+  }
+
+  const implementationCases = [
+    ["SAAS_ACCOUNTS_ENABLED"],
+    ["SAAS_DATABASE_ENABLED"],
+    ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED"],
+    ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_SAVED_RESUMES_ENABLED"],
+    ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_SUBSCRIPTIONS_ENABLED"],
+    ["SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_FILE_STORAGE_ENABLED"],
+  ]
+  for (const enabled of implementationCases) {
+    assert.throws(() => resolveSaasConfig(flags(...enabled)), error => error.code === "SAAS_FEATURE_NOT_IMPLEMENTED")
+  }
+})
+
+test("future provider placeholders never enable SaaS capabilities in any environment", () => {
+  const futureValues = {
+    DATABASE_URL: " configured ",
+    AUTH_PROVIDER: "configured",
+    AUTH_CLIENT_ID: "configured",
+    AUTH_CLIENT_SECRET: "configured",
+    AUTH_SESSION_SECRET: "configured",
+    EMAIL_PROVIDER: "configured",
+    EMAIL_API_KEY: "configured",
+    MONITORING_DSN: "configured",
+  }
+  for (const nodeEnv of ["development", "test", "production"]) {
+    const config = readConfig({ NODE_ENV: nodeEnv, ...flags(), ...futureValues })
+    assert.ok(Object.values(config.saas).every(value => value === false))
+    assert.ok(Object.values(config.saasProviderPresence).every(value => value === true))
+  }
+})
