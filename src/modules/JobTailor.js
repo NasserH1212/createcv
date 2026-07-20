@@ -23,6 +23,19 @@ import { getResumeRevision } from "./StateCoordinator.js"
 
 const TAILOR_KEY = "/api/tailor-resume"
 
+export function normalizeTailorSkills(value) {
+  const seen = new Set()
+  const skills = []
+  for (const item of String(value || "").split(/[,،;؛\r\n]+/u)) {
+    const skill = item.trim().replace(/\s+/gu, " ")
+    const comparable = skill.toLocaleLowerCase("en")
+    if (!skill || seen.has(comparable)) continue
+    seen.add(comparable)
+    skills.push(skill)
+  }
+  return skills.join(currentLang === "ar" ? "، " : ", ")
+}
+
 // ─── DOM Elements ─────────────────────────────────────────────────────────────
 
 const getEl = {
@@ -224,13 +237,16 @@ function renderTailorResult(data, onApply) {
   }
 
   if (data.suggestedSkills) {
-    suggestions.push(buildSuggestion(
-      tr.tailorSkillsTitle,
-      "skills",
-      data.currentSkills,
-      data.suggestedSkills,
-      tr
-    ))
+    const suggestedSkills = normalizeTailorSkills(data.suggestedSkills)
+    if (suggestedSkills) {
+      suggestions.push(buildSuggestion(
+        tr.tailorSkillsTitle,
+        "skills",
+        data.currentSkills,
+        suggestedSkills,
+        tr
+      ))
+    }
   }
 
   result.innerHTML = `
@@ -300,8 +316,8 @@ function buildSuggestion(title, field, current, suggested, tr) {
         </button>
       </div>
       <div class="tailor-suggestion-body">
-        <div class="tailor-old">${safeOld}</div>
-        <div class="tailor-new">${safeNew}</div>
+        <div class="tailor-old"><strong class="tailor-value-label">${escapeHtml(tr.tailorCurrentLabel)}:</strong> ${safeOld}</div>
+        <div class="tailor-new"><strong class="tailor-value-label">${escapeHtml(tr.tailorSuggestedLabel)}:</strong> ${safeNew}</div>
       </div>
     </div>
   `

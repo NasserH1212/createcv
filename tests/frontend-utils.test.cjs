@@ -242,6 +242,24 @@ test("AI Writer assigns restored titles as a DOM property, never HTML markup", (
   assert.match(source, /initialJobTitle\.value\s*=\s*titleInput\?\.value/u)
 })
 
+test("Job Match separates skill labels from normalized apply data and preserves stale protection", () => {
+  const tailor = readSource("src/modules/JobTailor.js")
+  const main = readSource("src/main.js")
+  const i18n = readSource("src/modules/I18n.js")
+
+  assert.match(tailor, /class="tailor-old"[^>]*><strong[^>]*>\$\{escapeHtml\(tr\.tailorCurrentLabel\)\}/u)
+  assert.match(tailor, /class="tailor-new"[^>]*><strong[^>]*>\$\{escapeHtml\(tr\.tailorSuggestedLabel\)\}/u)
+  assert.match(tailor, /data-tailor-value="\$\{escapeHtml\(suggested\)\}"/u)
+  assert.doesNotMatch(tailor, /data-tailor-value="[^\n]*(?:tailorCurrentLabel|tailorSuggestedLabel)/u)
+  assert.match(tailor, /split\(\/\[,،;؛\\r\\n\]\+\/u\)/u)
+  assert.match(tailor, /seen\.has\(comparable\)/u)
+  assert.match(tailor, /requestRevision\s*!==\s*getResumeRevision\(\)/u)
+  assert.match(main, /if \(field === "skills"\) target = inputs\.skills/u)
+  assert.match(main, /if \(field === "experience"\)[\s\S]*data-type='experience'/u)
+  assert.match(i18n, /tailorCurrentLabel:\s+"Current"[\s\S]*tailorSuggestedLabel:\s+"Suggested"/u)
+  assert.match(i18n, /tailorCurrentLabel:\s+"الحالي"[\s\S]*tailorSuggestedLabel:\s+"المقترح"/u)
+})
+
 test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
   global.__shareToasts = []
   global.window = {

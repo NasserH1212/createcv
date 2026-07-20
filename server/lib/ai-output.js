@@ -172,6 +172,26 @@ function assertGroundedClaims({ resume, jobDescription = "", claims, missingTerm
   }
 }
 
+function normalizeSuggestedSkills(value, resume) {
+  const raw = string(value, 500)
+  if (!raw) return ""
+  const resumeText = collectText(resume).join("\n")
+  const seen = new Set()
+  const skills = []
+  for (const item of raw.split(/[,،;؛\r\n]+/u)) {
+    const skill = item.trim().replace(/\s+/gu, " ")
+    if (!skill) continue
+    const comparable = groundingTokens(skill).join(" ")
+    if (!comparable || seen.has(comparable)) continue
+    if (!includesGroundingTerm(resumeText, skill)) {
+      throw new AppError(502, "AI_PROVIDER_UNGROUNDED_RESPONSE", "The AI provider returned an unsupported response.")
+    }
+    seen.add(comparable)
+    skills.push(skill)
+  }
+  return skills.join(resume?.lang === "ar" ? "، " : ", ")
+}
+
 function normalizeDescription(data, source = {}) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new AppError(502, "AI_PROVIDER_INVALID_RESPONSE", "The AI provider returned an invalid response.")
@@ -259,7 +279,7 @@ function normalizeTailor(data, resume, context = {}) {
     presentKeywords: strings(data.presentKeywords, { maxItems: 10, maxLength: 120 }),
     suggestedSummary: string(data.suggestedSummary, 800),
     currentSummary: resume.summary,
-    suggestedSkills: string(data.suggestedSkills, 500),
+    suggestedSkills: normalizeSuggestedSkills(data.suggestedSkills, resume),
     currentSkills: resume.skills,
     suggestedExperience: string(data.suggestedExperience, 2000),
     currentExperience: resume.experience?.[0]?.desc || "",

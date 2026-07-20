@@ -510,6 +510,70 @@ test("resume optimization rejects unsupported numeric claims", async () => {
   }
 })
 
+test("Job Match normalizes supported skill suggestions without promoting missing skills", async () => {
+  const outputs = [
+    {
+      resume: SAMPLE_RESUME,
+      suggested: " Research ، research;  Prototyping \n PROTOTYPING ",
+      expected: "Research, Prototyping",
+      lang: "en",
+    },
+    {
+      resume: { ...SAMPLE_RESUME, lang: "ar", skills: "البحث، النماذج الأولية" },
+      suggested: " البحث؛ البحث ،  النماذج الأولية ",
+      expected: "البحث، النماذج الأولية",
+      lang: "ar",
+    },
+  ]
+  for (const item of outputs) {
+    const fixture = await startIsolated({
+      fetchImpl: async () => providerResponse({
+        matchScore: 75,
+        missingKeywords: [],
+        presentKeywords: [],
+        suggestedSummary: "",
+        suggestedSkills: item.suggested,
+        suggestedExperience: "",
+      }),
+    })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/tailor-resume", {
+        lang: item.lang,
+        resumeData: item.resume,
+        jobDescription: item.lang === "ar"
+          ? "نبحث عن مصمم لديه خبرة في البحث وصناعة النماذج الأولية للمنتجات."
+          : "Seeking a designer with research and prototyping experience.",
+      })
+      assert.equal(response.status, 200)
+      assert.equal((await response.json()).suggestedSkills, item.expected)
+    } finally {
+      await fixture.close()
+    }
+  }
+
+  const fixture = await startIsolated({
+    fetchImpl: async () => providerResponse({
+      matchScore: 60,
+      missingKeywords: ["Leadership"],
+      presentKeywords: ["Research"],
+      suggestedSummary: "",
+      suggestedSkills: "Research, Leadership",
+      suggestedExperience: "",
+    }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/tailor-resume", {
+      lang: "en",
+      resumeData: SAMPLE_RESUME,
+      jobDescription: "Seeking a designer with research and leadership experience.",
+    })
+    assert.equal(response.status, 502)
+    assert.equal((await response.json()).code, "AI_PROVIDER_UNGROUNDED_RESPONSE")
+  } finally {
+    await fixture.close()
+  }
+})
+
 test("Writer uses provider-compatible structured output and verified source facts", async () => {
   let providerRequest
   const fixture = await startIsolated({
