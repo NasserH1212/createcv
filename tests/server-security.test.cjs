@@ -685,10 +685,30 @@ test("Writer maps unchanged, duplicate, empty, and placeholder-only output to ne
       const body = await response.json()
       assert.equal(body.state, "needs_input")
       assert.deepEqual(body.bullets, [])
-      assert.match(body.message, /did not add anything new/u)
+      assert.match(body.message, /did not meaningfully improve/u)
+      assert.match(body.message, /achievement.*responsibility.*tool.*scope.*measurable result/u)
     } finally {
       await fixture.close()
     }
+  }
+})
+
+test("Writer unchanged-output guidance is actionable in Arabic", async () => {
+  const source = "أنشأت بوابة للعملاء."
+  const fixture = await startIsolated({
+    fetchImpl: async () => providerResponse({ state: "ready", bullets: [source], message: "" }),
+  })
+  try {
+    const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+      lang: "ar", descInput: { jobTitle: "مهندس", existingDescription: source },
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.state, "needs_input")
+    assert.match(body.message, /لم يُحسّن الاقتراح/u)
+    assert.match(body.message, /إنجازاً.*مسؤولية.*أداة.*نطاق عمل.*قابلة للقياس/u)
+  } finally {
+    await fixture.close()
   }
 })
 

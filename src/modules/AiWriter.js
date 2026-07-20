@@ -30,7 +30,7 @@ function comparableBullet(value) {
     .replace(/\s+/gu, " ")
 }
 
-function mergeDescriptionBullets(existingValue, generatedBullets, maxLength) {
+export function mergeDescriptionBullets(existingValue, generatedBullets, maxLength) {
   if (typeof existingValue !== "string" || !Array.isArray(generatedBullets)) {
     return { status: "error", code: "invalid" }
   }
@@ -300,8 +300,10 @@ async function handleGenerate(form, descTextarea, counter, setState) {
     }
     console.error("[AiWriter]", err.code ?? "", err.message)
     if (!form.isConnected) return
-    setState("error", { message: tr.aiWriteError, tone: "error" })
-    showToast(err.status === 429 ? err.message : tr.aiWriteError, "error", 5000)
+    const rejectedOutput = ["AI_PROVIDER_UNGROUNDED_RESPONSE", "AI_PROVIDER_UNCHANGED_RESPONSE"].includes(err.code)
+    const safeMessage = rejectedOutput ? tr.aiWriteNeedsInput : tr.aiWriteError
+    setState("error", { message: safeMessage, tone: "error" })
+    showToast(err.status === 429 ? err.message : safeMessage, "error", 5000)
     requestAnimationFrame(() => form.querySelector(".ai-write-generate")?.focus())
   }
 }

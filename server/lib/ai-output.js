@@ -236,8 +236,8 @@ function normalizeDescription(data, source = {}) {
       mode: "live",
       state: "needs_input",
       message: source.lang === "ar"
-        ? "لم يضف الاقتراح شيئاً جديداً. أضف إنجازاً موثقاً مختلفاً أو تفاصيل أكثر تحديداً."
-        : "The suggestion did not add anything new. Add a different verified achievement or more specific details.",
+        ? "لم يُحسّن الاقتراح النص بشكل واضح. أضف إنجازاً أو مسؤولية أو أداة أو نطاق عمل أو نتيجة قابلة للقياس، ثم حاول مرة أخرى."
+        : "The suggestion did not meaningfully improve your text. Add a specific achievement, responsibility, tool, scope, or measurable result, then try again.",
       bullets: [],
     }
   }

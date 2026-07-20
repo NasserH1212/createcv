@@ -34,6 +34,24 @@ async function loadStorage() {
   return import(moduleUrl(source))
 }
 
+async function loadAiWriter() {
+  const utilsStub = moduleUrl('export const escapeHtml = value => String(value); export const uid = () => "test";')
+  const i18nStub = moduleUrl('export const currentLang = "en"; export const t = () => ({});')
+  const uiStub = moduleUrl("export function showToast() {}")
+  const apiStub = moduleUrl("export function cancelRequest() {} export async function postJson() {}")
+  const schemaStub = moduleUrl(`
+    export const AI_INPUT_LIMITS = { jobTitle: 120, achievement: 300, years: 10 };
+    export const ITEM_FIELDS = { experience: { desc: { max: 2000 } } };
+  `)
+  const source = readSource("src/modules/AiWriter.js")
+    .replace("./Utils.js", utilsStub)
+    .replace("./I18n.js", i18nStub)
+    .replace("./Ui.js", uiStub)
+    .replace("./ApiClient.js", apiStub)
+    .replace("./Schema.js", schemaStub)
+  return import(moduleUrl(source))
+}
+
 async function loadShare() {
   const i18nUrl = moduleUrl(`
     export const currentLang = "en";
@@ -240,6 +258,45 @@ test("AI Writer assigns restored titles as a DOM property, never HTML markup", (
   const source = readSource("src/modules/AiWriter.js")
   assert.doesNotMatch(source, /value="\$\{escapeHtml\(titleInput/u)
   assert.match(source, /initialJobTitle\.value\s*=\s*titleInput\?\.value/u)
+})
+
+test("AI Writer preserves existing bullets and appends only stable unique additions", async () => {
+  const writer = await loadAiWriter()
+  const existing = "• First result.\n- Second result."
+  const merge = writer.mergeDescriptionBullets(existing, [
+    "first result",
+    " New third result. ",
+    "new third result!!!",
+    "نتيجة رابعة جديدة",
+    " نتيجة رابعة جديدة ",
+  ], 2000)
+
+  assert.deepEqual(merge, {
+    status: "success",
+    value: `${existing}\n• New third result.\n• نتيجة رابعة جديدة`,
+  })
+  assert.equal(writer.mergeDescriptionBullets(existing, ["FIRST RESULT!!!"], 2000).status, "noop")
+  assert.deepEqual(writer.mergeDescriptionBullets(existing, ["New result"], 10), {
+    status: "error", code: "too_long",
+  })
+})
+
+test("AI Writer rejected-output paths retain controls and do not consume successful usage", () => {
+  const writer = readSource("src/modules/AiWriter.js")
+  const i18n = readSource("src/modules/I18n.js")
+  const needsInputBranch = writer.slice(writer.indexOf('if (data.state === "needs_input")'), writer.indexOf('if (data.state !== "ready"'))
+  const catchBranch = writer.slice(writer.indexOf("} catch (err)"), writer.indexOf("// ─── Result Renderer"))
+
+  assert.doesNotMatch(needsInputBranch, /incrementUsage/u)
+  assert.match(writer, /renderResult\([\s\S]*setState\("result"\)[\s\S]*incrementUsage\(\)/u)
+  assert.equal((writer.match(/^\s{4}incrementUsage\(\)$/gmu) || []).length, 1)
+  assert.match(catchBranch, /setState\("error"/u)
+  assert.match(writer, /const editing = \["editing", "needs_input", "error"\]\.includes\(state\)/u)
+  assert.match(writer, /if \(generate\) generate\.disabled = state === "loading"/u)
+  assert.match(writer, /descTextarea\.value\.trim\(\) !== existingDescription/u)
+  assert.match(writer, /AI_PROVIDER_UNGROUNDED_RESPONSE[\s\S]*aiWriteNeedsInput/u)
+  assert.match(i18n, /aiWriteNeedsInput:\s+"The suggestion did not meaningfully improve[^\n]+responsibility[^\n]+tool[^\n]+scope[^\n]+measurable result/u)
+  assert.match(i18n, /aiWriteNeedsInput:\s+"لم يُحسّن الاقتراح[^\n]+مسؤولية[^\n]+أداة[^\n]+نطاق عمل[^\n]+قابلة للقياس/u)
 })
 
 test("Job Match separates skill labels from normalized apply data and preserves stale protection", () => {
