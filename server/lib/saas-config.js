@@ -84,6 +84,10 @@ const CONFIG_PROPERTY_BY_KEY = Object.freeze({
   admin: "adminEnabled",
 })
 
+const PREREQUISITE_NAMES = Object.freeze({
+  [AUTHORIZATION_PREREQUISITE]: "Authorization implementation",
+})
+
 function invalidBoolean(name) {
   return new AppError(500, "CONFIG_INVALID_BOOLEAN", `Invalid ${name}. Expected a Boolean value.`, { expose: false })
 }
@@ -99,11 +103,43 @@ function parseStrictBoolean(env, name) {
   throw invalidBoolean(name)
 }
 
+function validateSaasDependencies(requested) {
+  const byKey = new Map(SAAS_CAPABILITIES.map(capability => [capability.key, capability]))
+  const failures = []
+
+  for (const capability of SAAS_CAPABILITIES) {
+    if (!requested.get(capability.key)) continue
+    const missing = [
+      ...capability.dependencies
+        .filter(dependency => !requested.get(dependency))
+        .map(dependency => Object.freeze({ key: dependency, name: byKey.get(dependency).name })),
+      ...capability.prerequisites
+        .map(prerequisite => Object.freeze({ key: prerequisite, name: PREREQUISITE_NAMES[prerequisite] })),
+    ]
+    if (missing.length) {
+      failures.push(Object.freeze({
+        capabilityKey: capability.key,
+        capabilityName: capability.name,
+        envFlag: capability.envFlag,
+        missing: Object.freeze(missing),
+      }))
+    }
+  }
+
+  if (failures.length) {
+    throw new AppError(500, "SAAS_FEATURE_DEPENDENCY_ERROR", "SaaS capability dependencies are not satisfied.", {
+      expose: false,
+      diagnostics: Object.freeze({ failures: Object.freeze(failures) }),
+    })
+  }
+}
+
 function resolveSaasConfig(env) {
   const requested = new Map(SAAS_CAPABILITIES.map(capability => [
     capability.key,
     parseStrictBoolean(env, capability.envFlag),
   ]))
+  validateSaasDependencies(requested)
   const effective = new Map()
 
   function isEnabled(capability) {
@@ -131,4 +167,5 @@ module.exports = {
   getSaasCapabilityRegistry,
   parseStrictBoolean,
   resolveSaasConfig,
+  validateSaasDependencies,
 }

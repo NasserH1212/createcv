@@ -10,6 +10,7 @@ const {
   getSaasCapabilityRegistry,
   parseStrictBoolean,
   resolveSaasConfig,
+  validateSaasDependencies,
 } = require("../server/lib/saas-config.js")
 const { readConfig } = require("../server/lib/config.js")
 
@@ -129,7 +130,10 @@ test("resolved SaaS configuration is frozen, disabled by default, and implementa
     adminEnabled: false,
   }
   assert.deepEqual(resolveSaasConfig({}), expected)
-  assert.deepEqual(resolveSaasConfig(Object.fromEntries(EXPECTED_FLAGS.map(flag => [flag, "true"]))), expected)
+  assert.deepEqual(resolveSaasConfig({
+    ...Object.fromEntries(EXPECTED_FLAGS.map(flag => [flag, "true"])),
+    SAAS_ADMIN_ENABLED: "false",
+  }), expected)
   assert.ok(Object.isFrozen(resolveSaasConfig({})))
   assert.throws(() => { resolveSaasConfig({}).accountsEnabled = true }, TypeError)
 })
@@ -143,4 +147,98 @@ test("existing configuration resolves SaaS flags once without NODE_ENV inference
     () => readConfig({ SAAS_DATABASE_ENABLED: "enabled" }),
     error => error.code === "CONFIG_INVALID_BOOLEAN" && error.expose === false,
   )
+})
+
+function flags(...enabled) {
+  return Object.fromEntries(EXPECTED_FLAGS.map(flag => [flag, enabled.includes(flag) ? "true" : "false"]))
+}
+
+function dependencyFailure(env) {
+  try {
+    resolveSaasConfig(env)
+    assert.fail("Expected dependency validation to fail")
+  } catch (error) {
+    assert.equal(error.code, "SAAS_FEATURE_DEPENDENCY_ERROR")
+    assert.equal(error.expose, false)
+    return error
+  }
+}
+
+test("dependent SaaS capabilities fail with deterministic missing dependencies", () => {
+  const cases = [
+    ["SAAS_SAVED_RESUMES_ENABLED", ["accounts", "database"]],
+    ["SAAS_SUBSCRIPTIONS_ENABLED", ["accounts", "database"]],
+    ["SAAS_FILE_STORAGE_ENABLED", ["accounts", "database"]],
+    ["SAAS_ADMIN_ENABLED", ["accounts", "database", AUTHORIZATION_PREREQUISITE]],
+  ]
+  for (const [flag, expected] of cases) {
+    const error = dependencyFailure(flags(flag))
+    assert.deepEqual(error.diagnostics.failures[0].missing.map(item => item.key), expected)
+  }
+})
+
+test("partially satisfied and multiple dependency failures retain registry ordering", () => {
+  const partial = dependencyFailure(flags("SAAS_ACCOUNTS_ENABLED", "SAAS_SAVED_RESUMES_ENABLED"))
+  assert.deepEqual(partial.diagnostics.failures[0].missing.map(item => item.key), ["database"])
+
+  const multiple = dependencyFailure(flags(
+    "SAAS_SAVED_RESUMES_ENABLED",
+    "SAAS_SUBSCRIPTIONS_ENABLED",
+    "SAAS_FILE_STORAGE_ENABLED",
+  ))
+  assert.deepEqual(multiple.diagnostics.failures.map(item => item.capabilityKey), [
+    "savedResumes", "subscriptions", "fileStorage",
+  ])
+  assert.ok(Object.isFrozen(multiple.diagnostics))
+  assert.ok(Object.isFrozen(multiple.diagnostics.failures))
+  assert.ok(multiple.diagnostics.failures.every(failure => Object.isFrozen(failure) && Object.isFrozen(failure.missing)))
+})
+
+test("dependency errors contain safe registry metadata and no environment values", () => {
+  const syntheticSecret = "postgres://user:päss@host/db?token=سري\r\nINJECTED"
+  const error = dependencyFailure({
+    ...flags("SAAS_SAVED_RESUMES_ENABLED"),
+    DATABASE_URL: syntheticSecret,
+    UNRECOGNIZED_INPUT: syntheticSecret,
+  })
+  const serialized = JSON.stringify({ message: error.message, diagnostics: error.diagnostics })
+  assert.doesNotMatch(serialized, /postgres|päss|token=|سري|INJECTED/iu)
+  assert.deepEqual(Object.keys(error.diagnostics.failures[0]).sort(), [
+    "capabilityKey", "capabilityName", "envFlag", "missing",
+  ])
+})
+
+test("valid dependency combinations pass dependency validation before implementation locking", () => {
+  const requested = new Map([
+    ["accounts", true],
+    ["database", true],
+    ["savedResumes", true],
+    ["subscriptions", false],
+    ["fileStorage", false],
+    ["admin", false],
+  ])
+  assert.doesNotThrow(() => validateSaasDependencies(requested))
+  assert.deepEqual(resolveSaasConfig(flags(
+    "SAAS_ACCOUNTS_ENABLED", "SAAS_DATABASE_ENABLED", "SAAS_SAVED_RESUMES_ENABLED",
+  )), {
+    accountsEnabled: false,
+    databaseEnabled: false,
+    savedResumesEnabled: false,
+    subscriptionsEnabled: false,
+    fileStorageEnabled: false,
+    adminEnabled: false,
+  })
+})
+
+test("all-disabled SaaS configuration succeeds and request data cannot bypass dependencies", () => {
+  assert.doesNotThrow(() => resolveSaasConfig(flags()))
+  const requestData = {
+    headers: { SAAS_ACCOUNTS_ENABLED: "true", SAAS_DATABASE_ENABLED: "true" },
+    query: { SAAS_ACCOUNTS_ENABLED: "true" },
+    cookies: { SAAS_DATABASE_ENABLED: "true" },
+    body: { SAAS_ACCOUNTS_ENABLED: "true", SAAS_DATABASE_ENABLED: "true" },
+    SAAS_SAVED_RESUMES_ENABLED: "true",
+  }
+  const error = dependencyFailure(requestData)
+  assert.deepEqual(error.diagnostics.failures[0].missing.map(item => item.key), ["accounts", "database"])
 })
