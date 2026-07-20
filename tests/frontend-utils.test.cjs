@@ -392,13 +392,21 @@ test("print export preserves text flow and restores page state", async () => {
   const preview = { closest: selector => selector === ".preview-panel" ? panel : null }
   global.document = { title: "CreateCV" }
   let stateDuringPrint
+  const listeners = new Map()
   global.window = {
+    addEventListener(type, listener) {
+      listeners.set(type, listener)
+    },
+    removeEventListener(type, listener) {
+      if (listeners.get(type) === listener) listeners.delete(type)
+    },
     print() {
       stateDuringPrint = {
         title: global.document.title,
         panelDisplay: panel.style.display,
         headerDisplay: header.style.display,
       }
+      listeners.get("afterprint")?.()
     },
   }
 
@@ -411,6 +419,39 @@ test("print export preserves text flow and restores page state", async () => {
   assert.equal(global.document.title, "CreateCV")
   assert.equal(panel.style.display, "none")
   assert.equal(header.style.display, "flex")
+  assert.equal(listeners.size, 0)
+})
+
+test("print export normalizes filenames and restores state after failures and repeated calls", async () => {
+  const pdf = await import(moduleUrl(readSource("src/modules/Pdf.js")))
+  assert.equal(pdf.normalizePrintTitle("  Sara: CV?.PDF  "), "Sara- CV-")
+  assert.equal(pdf.normalizePrintTitle("<>|.pdf"), "-")
+  assert.equal(pdf.normalizePrintTitle(""), "CreateCV-Resume")
+
+  const header = { style: { display: "grid" } }
+  const panel = { style: { display: "none" }, querySelector: () => header }
+  const preview = { closest: () => panel }
+  const listeners = new Map()
+  global.document = { title: "Original title" }
+  global.window = {
+    addEventListener(type, listener) {
+      listeners.set(type, listener)
+    },
+    removeEventListener(type, listener) {
+      if (listeners.get(type) === listener) listeners.delete(type)
+    },
+    print() {
+      throw new Error("print failed")
+    },
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await assert.rejects(pdf.exportPDF(preview, "Unsafe/File.pdf"), /print failed/u)
+    assert.equal(global.document.title, "Original title")
+    assert.equal(panel.style.display, "none")
+    assert.equal(header.style.display, "grid")
+    assert.equal(listeners.size, 0)
+  }
 })
 
 test("print CSS isolates the existing resume preview from application UI", () => {

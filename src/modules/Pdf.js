@@ -7,6 +7,14 @@
 
 "use strict"
 
+export function normalizePrintTitle(filename) {
+  return String(filename || "CreateCV-Resume.pdf")
+    .trim()
+    .replace(/\.pdf$/i, "")
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .trim() || "CreateCV-Resume"
+}
+
 /**
  * Opens the browser print dialog with only the resume preview visible.
  * The public signature remains compatible with the former PDF exporter.
@@ -25,10 +33,19 @@ export async function exportPDF(resumePreviewEl, filename = "CreateCV-Resume.pdf
   const originalTitle = document.title
   const originalPanelDisplay = previewPanel?.style.display ?? ""
   const originalHeaderDisplay = panelHeader?.style.display ?? ""
-  const suggestedTitle = String(filename || "CreateCV-Resume.pdf")
-    .replace(/\.pdf$/i, "")
-    .replace(/[\\/:*?"<>|]+/g, "-")
-    .trim() || "CreateCV-Resume"
+  const suggestedTitle = normalizePrintTitle(filename)
+  let restored = false
+
+  const restorePageState = () => {
+    if (restored) return
+    restored = true
+    document.title = originalTitle
+    if (previewPanel) previewPanel.style.display = originalPanelDisplay
+    if (panelHeader) panelHeader.style.display = originalHeaderDisplay
+    window.removeEventListener?.("afterprint", restorePageState)
+  }
+
+  window.addEventListener?.("afterprint", restorePageState, { once: true })
 
   try {
     document.title = suggestedTitle
@@ -36,8 +53,8 @@ export async function exportPDF(resumePreviewEl, filename = "CreateCV-Resume.pdf
     if (panelHeader) panelHeader.style.display = "none"
     window.print()
   } finally {
-    document.title = originalTitle
-    if (previewPanel) previewPanel.style.display = originalPanelDisplay
-    if (panelHeader) panelHeader.style.display = originalHeaderDisplay
+    // Most browsers block until the dialog closes. The finally path is also a
+    // fallback for browsers that omit afterprint and for print() failures.
+    restorePageState()
   }
 }
