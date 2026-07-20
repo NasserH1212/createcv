@@ -736,6 +736,97 @@ test("Writer rejects detectably ungrounded bullets and unsupported numeric claim
   }
 })
 
+test("AI grounding matrix aligns Writer and Job Match across tools, Arabic numbers, and recommendations", async () => {
+  const writerCases = [
+    {
+      name: "Writer rejects an unsupported tool mixed into grounded copy",
+      source: "Built a customer portal.",
+      bullet: "Built a customer portal with Docker.",
+      status: 502,
+    },
+    {
+      name: "Writer accepts a tool stated in source facts",
+      source: "Built a customer portal with Docker.",
+      bullet: "Built and maintained a customer portal with Docker.",
+      status: 200,
+    },
+    {
+      name: "Writer rejects an unsupported Arabic numeric claim",
+      source: "حسّنت سرعة تسليم الأبحاث.",
+      bullet: "حسّنت سرعة تسليم الأبحاث بنسبة ٣٠٪.",
+      status: 502,
+      lang: "ar",
+    },
+  ]
+  for (const item of writerCases) {
+    const fixture = await startIsolated({
+      fetchImpl: async () => providerResponse({ state: "ready", bullets: [item.bullet], message: "" }),
+    })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/generate-description", {
+        lang: item.lang || "en",
+        descInput: { jobTitle: item.lang === "ar" ? "مصمم" : "Designer", existingDescription: item.source },
+      })
+      assert.equal(response.status, item.status, item.name)
+      const body = await response.json()
+      if (item.status === 502) assert.equal(body.code, "AI_PROVIDER_UNGROUNDED_RESPONSE", item.name)
+      else assert.equal(body.state, "ready", item.name)
+    } finally {
+      await fixture.close()
+    }
+  }
+
+  const tailorCases = [
+    {
+      name: "Job Match allows an unsupported number only as a recommendation",
+      output: {
+        matchScore: 65,
+        missingKeywords: ["خبرة ٥ سنوات"],
+        presentKeywords: ["البحث"],
+        suggestedSummary: "مصمم منتجات يركز على نتائج البحث الواضحة.",
+        suggestedSkills: "البحث",
+        suggestedExperience: "قاد أبحاثاً موثقة.",
+      },
+      status: 200,
+    },
+    {
+      name: "Job Match rejects the same number as claimed experience",
+      output: {
+        matchScore: 65,
+        missingKeywords: ["خبرة ٥ سنوات"],
+        presentKeywords: ["البحث"],
+        suggestedSummary: "مصمم منتجات لديه خبرة ٥ سنوات في البحث.",
+        suggestedSkills: "البحث",
+        suggestedExperience: "قاد أبحاثاً موثقة.",
+      },
+      status: 502,
+    },
+  ]
+  const arabicResume = {
+    ...SAMPLE_RESUME,
+    lang: "ar",
+    summary: "مصمم منتجات لديه خبرة موثقة في البحث.",
+    skills: "البحث، النماذج الأولية",
+    experience: [{ ...SAMPLE_RESUME.experience[0], desc: "قاد أبحاثاً موثقة." }],
+  }
+  for (const item of tailorCases) {
+    const fixture = await startIsolated({ fetchImpl: async () => providerResponse(item.output) })
+    try {
+      const response = await postJson(fixture.baseUrl, "/api/tailor-resume", {
+        lang: "ar",
+        resumeData: arabicResume,
+        jobDescription: "نبحث عن مصمم منتجات لديه خبرة ٥ سنوات ومهارات قوية في البحث.",
+      })
+      assert.equal(response.status, item.status, item.name)
+      const body = await response.json()
+      if (item.status === 502) assert.equal(body.code, "AI_PROVIDER_UNGROUNDED_RESPONSE", item.name)
+      else assert.deepEqual(body.missingKeywords, ["خبرة ٥ سنوات"], item.name)
+    } finally {
+      await fixture.close()
+    }
+  }
+})
+
 test("Writer rejects unknown structured output states", async () => {
   const fixture = await startIsolated({
     fetchImpl: async () => providerResponse({ state: "unknown", bullets: ["Built a customer portal."], message: "" }),

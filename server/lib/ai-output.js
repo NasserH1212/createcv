@@ -224,6 +224,7 @@ function normalizeDescription(data, source = {}) {
     seen.add(comparable)
     if (/\[[^\]\r\n]{1,100}\]/u.test(bullet)) continue
     if (comparable === sourceComparable || existingLines.has(comparable)) continue
+    assertGroundedClaims({ resume: { sourceFacts: facts }, claims: bullet })
     const hasSourceEvidence = [...factTokens(bullet)].some(token => sourceTokens.has(token))
     const unsupportedNumber = [...numericClaims(bullet)].some(number => !sourceNumbers.has(number))
     if (!hasSourceEvidence || unsupportedNumber) {
