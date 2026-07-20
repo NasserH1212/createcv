@@ -114,7 +114,9 @@ test("dry-run and up inject fixed safe migration options without connecting", as
     const calls = []
     for (const command of ["dry-run", "up"]) await runner.execute([command], { paths: fx.paths, env: enabled(), runner: async options => calls.push(options) })
     assert.equal(calls[0].dryRun, true)
+    assert.equal(calls[0].createMigrationsSchema, false)
     assert.equal(calls[1].dryRun, false)
+    assert.equal(calls[1].createMigrationsSchema, true)
     for (const options of calls) {
       assert.equal(options.noLock, false)
       assert.equal(options.advisoryLockMode, "fail")

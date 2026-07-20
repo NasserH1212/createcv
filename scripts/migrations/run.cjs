@@ -129,7 +129,7 @@ function runnerOptions(config, paths, command) {
     dryRun: command === "dry-run",
     migrationsSchema: config.settings.schema,
     migrationsTable: config.settings.table,
-    createMigrationsSchema: true,
+    createMigrationsSchema: command !== "dry-run",
     checkOrder: true,
     singleTransaction: true,
     noLock: false,
