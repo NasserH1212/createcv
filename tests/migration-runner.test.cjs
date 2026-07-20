@@ -166,3 +166,14 @@ test("server startup has no migration runner integration", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "server", "server.js"), "utf8")
   assert.doesNotMatch(source, /scripts[\\/]migrations|node-pg-migrate|MIGRATIONS_/u)
 })
+
+test("normal npm and install lifecycle scripts never invoke migrations", () => {
+  const packageJson = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"))
+  for (const name of ["start", "dev", "test", "check"]) {
+    assert.equal(typeof packageJson.scripts[name], "string")
+    assert.doesNotMatch(packageJson.scripts[name], /migrat|node-pg-migrate/iu)
+  }
+  for (const name of ["preinstall", "install", "postinstall", "prepare"]) {
+    assert.equal(packageJson.scripts[name], undefined)
+  }
+})
