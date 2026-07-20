@@ -1,6 +1,7 @@
 "use strict"
 
 const { AppError } = require("./errors.js")
+const { databaseConfigDiagnostics, readDatabaseConfig } = require("./database-config.js")
 const { resolveProviderPresence, resolveSaasConfig } = require("./saas-config.js")
 
 function parseInteger(env, name, fallback, { min, max }) {
@@ -100,6 +101,8 @@ function readConfig(env = process.env) {
   if (!/^[A-Za-z0-9._:-]{1,120}$/u.test(anthropicModel)) {
     throw new AppError(500, "INVALID_CONFIGURATION", "Invalid ANTHROPIC_MODEL.", { expose: false })
   }
+  const saas = resolveSaasConfig(env)
+  const database = readDatabaseConfig(env, { enabled: saas.databaseEnabled, nodeEnv })
 
   return Object.freeze({
     nodeEnv,
@@ -126,8 +129,10 @@ function readConfig(env = process.env) {
     anthropicApiKey: env.ANTHROPIC_API_KEY || "",
     anthropicModel,
     cspUnsafeInline: parseBoolean(env, "CSP_ALLOW_UNSAFE_INLINE", false),
-    saas: resolveSaasConfig(env),
+    saas,
     saasProviderPresence: resolveProviderPresence(env),
+    database,
+    databaseDiagnostics: databaseConfigDiagnostics(database),
   })
 }
 
