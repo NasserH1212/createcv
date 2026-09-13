@@ -761,11 +761,12 @@
       </div>
       <div class="share-modal-body">
         <p id="shareModalDesc">Anyone with this link can view your resume. Copy and share it anywhere.</p>
+        <p class="share-note share-privacy-notice" id="shareNote">Privacy notice: This share link contains a reversible copy of your CV data. Anyone with the link can view it, so do not post it publicly or share it with people you do not trust.</p>
         <div class="share-link-box">
           <input type="text" id="shareLinkInput" class="share-link-input" readonly aria-label="Share link">
           <button type="button" id="copyLinkBtn" class="btn btn-primary">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-copy"/></svg>
-            <span id="copyLinkBtnLabel">Copy</span>
+            <span id="copyLinkBtnLabel">Copy link</span>
           </button>
         </div>
         <div id="shareCopied" class="share-copied hidden" role="status">
@@ -773,23 +774,17 @@
           <span id="shareCopiedText">Link copied to clipboard!</span>
         </div>
         <div class="share-actions">
-          <a id="shareWhatsapp" href="#" target="_blank" rel="noopener noreferrer"
-             class="share-action-btn share-whatsapp" aria-label="Share via WhatsApp">
-            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-whatsapp"/></svg>
-            <span id="shareWhatsappLabel">WhatsApp</span>
-          </a>
+          <button type="button" id="shareNative"
+                  class="share-action-btn share-email hidden" aria-label="Share using your device">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-link"/></svg>
+            <span id="shareNativeLabel">Share using your device</span>
+          </button>
           <a id="shareEmail" href="#"
              class="share-action-btn share-email" aria-label="Share via email">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-mail"/></svg>
             <span id="shareEmailLabel">Email</span>
           </a>
-          <a id="shareLinkedin" href="#" target="_blank" rel="noopener noreferrer"
-             class="share-action-btn share-linkedin" aria-label="Share on LinkedIn">
-            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-linkedin"/></svg>
-            <span id="shareLinkedinLabel">LinkedIn</span>
-          </a>
         </div>
-        <p class="share-note" id="shareNote">Privacy note: this link contains the resume details you entered. Share it only with people you trust.</p>
       </div>
     </div>
   </div>

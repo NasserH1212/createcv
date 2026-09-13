@@ -1,6 +1,8 @@
 User-agent: *
 Allow: /
 
-# Shared ?cv= URLs are served with X-Robots-Tag: noindex by the application.
-# Do not disallow them here; crawlers must be able to receive that header.
+# New fragment-based share links use a non-sensitive ?shared=1 marker so the
+# application can serve X-Robots-Tag: noindex. Legacy ?cv= links retain the same
+# header while compatibility remains enabled. Do not disallow either marker
+# here; crawlers must be able to receive the response header.
 Sitemap: https://createcvpro.com/sitemap.xml

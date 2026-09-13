@@ -26,7 +26,7 @@
   </header>
 
   <main id="legalMain" class="legal-document">
-    <p class="legal-kicker">Last updated: July 14, 2026</p>
+    <p class="legal-kicker">Last updated: September 13, 2026</p>
     <h1>Privacy at CreateCV</h1>
     <p class="legal-lead">A resume contains sensitive career and contact information. This policy explains what stays in your browser and what leaves your device when you choose an online feature.</p>
 
@@ -37,7 +37,7 @@
     <p>When you intentionally use AI review, writing, onboarding suggestions, or job matching, the resume fields and instructions needed for that feature are sent to the configured AI provider. CreateCV is designed to minimize unnecessary contact information, but you should review the content before submitting it and avoid information you do not want that provider to process. The provider’s own terms and retention practices may also apply.</p>
 
     <h2>Share links</h2>
-    <p>A share link contains a versioned, encoded copy of the resume fields you entered. Encoding is not encryption. Anyone who receives the link can read the resume, and the URL may remain in browser history, messages, screenshots, or infrastructure logs. Links in this version cannot be revoked, so share them only with trusted recipients.</p>
+    <p>A share link contains a versioned, encoded copy of the resume fields you entered. Encoding is not encryption. New links keep that copy in the URL fragment, which browsers do not send to CreateCV in the HTTP request target; the fragment is removed from the visible URL and current history entry after one decode attempt. For compatibility, older links that contain resume data in a <code>?cv=</code> query are still accepted once and then removed, but their initial request may reach hosting infrastructure. Anyone who receives a complete link can read the resume. If you use native device sharing, the app or recipient you select receives the complete link and may retain a copy; copies may also remain in the clipboard, browser history, messages, or screenshots. Links in this version cannot be revoked, so share them only with trusted recipients.</p>
 
     <h2>Third-party resources and technical logs</h2>
     <p>The builder does not load advertising networks or third-party analytics. It currently requests interface fonts from Google Fonts, which may receive ordinary connection information such as your IP address and browser details. Hosting and security logs may record technical request information needed to operate and protect the service.</p>
@@ -51,7 +51,7 @@
     <hr>
 
     <section lang="ar" dir="rtl" aria-labelledby="privacyArTitle">
-      <p class="legal-kicker">آخر تحديث: 14 يوليو 2026</p>
+      <p class="legal-kicker">آخر تحديث: 13 سبتمبر 2026</p>
       <h2 id="privacyArTitle" class="legal-ar-title">الخصوصية في CreateCV</h2>
       <p class="legal-lead">تحتوي السيرة الذاتية على معلومات مهنية وبيانات تواصل حساسة. توضح هذه السياسة ما يبقى داخل متصفحك وما يغادر جهازك عندما تختار استخدام ميزة متصلة بالإنترنت.</p>
 
@@ -62,7 +62,7 @@
       <p>عندما تختار عمداً مراجعة السيرة أو الكتابة أو اقتراحات البدء أو مطابقة الوظيفة بالذكاء الاصطناعي، تُرسل إلى مزود الذكاء الاصطناعي الحقول والتعليمات اللازمة لتنفيذ تلك الميزة. صُمم CreateCV لتقليل بيانات التواصل غير الضرورية، لكن عليك مراجعة المحتوى قبل إرساله وتجنب أي معلومة لا تريد أن يعالجها المزود. وقد تنطبق أيضاً شروط المزود وممارساته الخاصة بالاحتفاظ بالبيانات.</p>
 
       <h3>روابط المشاركة</h3>
-      <p>يحتوي رابط المشاركة على نسخة مُرمّزة وذات إصدار محدد من الحقول التي أدخلتها. الترميز ليس تشفيراً. يستطيع كل من يحصل على الرابط قراءة السيرة، وقد يبقى عنوان الرابط في سجل المتصفح أو الرسائل أو لقطات الشاشة أو سجلات البنية التحتية. لا يمكن إلغاء روابط هذه النسخة، لذلك لا تشاركها إلا مع جهات موثوقة.</p>
+      <p>يحتوي رابط المشاركة على نسخة مُرمّزة وذات إصدار محدد من الحقول التي أدخلتها. الترميز ليس تشفيراً. تحتفظ الروابط الجديدة بهذه النسخة داخل جزء الرابط الذي يبدأ بعلامة <code>#</code>، والذي لا يرسله المتصفح إلى CreateCV ضمن طلب HTTP، ثم يُزال هذا الجزء من عنوان الرابط الظاهر ومن خانة السجل الحالية بعد محاولة فك واحدة. وللتوافق، تظل الروابط الأقدم التي تحمل بيانات السيرة داخل استعلام <code>?cv=</code> مقبولة مرة واحدة ثم تُزال، إلا أن طلبها الأول قد يصل إلى بنية الاستضافة. يستطيع كل من يحصل على الرابط الكامل قراءة السيرة. وإذا استخدمت المشاركة عبر جهازك، فسيتلقى التطبيق أو المستلم الذي تختاره الرابط الكامل وقد يحتفظ بنسخة منه، كما قد تبقى نسخ في الحافظة أو سجل المتصفح أو الرسائل أو لقطات الشاشة. لا يمكن إلغاء روابط هذه النسخة، لذلك لا تشاركها إلا مع جهات موثوقة.</p>
 
       <h3>الموارد الخارجية والسجلات التقنية</h3>
       <p>لا يحمّل المحرر شبكات إعلانية أو أدوات تحليلات خارجية. ويطلب حالياً خطوط الواجهة من Google Fonts، وقد تتلقى Google معلومات الاتصال المعتادة مثل عنوان IP وتفاصيل المتصفح. وقد تسجل خدمات الاستضافة والحماية معلومات تقنية لازمة لتشغيل الخدمة وحمايتها.</p>

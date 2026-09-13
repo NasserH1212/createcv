@@ -117,16 +117,18 @@ test("unknown non-GET routes return a real JSON 404", async () => {
   assert.equal((await response.json()).code, "NOT_FOUND")
 })
 
-test("shared resume URLs are noindex, no-referrer, private, and not compressed", async () => {
-  const response = await fetch(`${baseUrl}/?cv=v1.test`, {
-    headers: { "Accept-Encoding": "gzip" },
-  })
-  assert.equal(response.status, 200)
-  assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow, noarchive")
-  assert.equal(response.headers.get("referrer-policy"), "no-referrer")
-  assert.match(response.headers.get("cache-control") || "", /private/u)
-  assert.match(response.headers.get("cache-control") || "", /no-transform/u)
-  assert.equal(response.headers.get("content-encoding"), null)
+test("new share markers and legacy queries are noindex, no-referrer, private, and not compressed", async () => {
+  for (const requestPath of ["/?shared=1", "/?cv=v1.test"]) {
+    const response = await fetch(`${baseUrl}${requestPath}`, {
+      headers: { "Accept-Encoding": "gzip" },
+    })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow, noarchive")
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer")
+    assert.match(response.headers.get("cache-control") || "", /private/u)
+    assert.match(response.headers.get("cache-control") || "", /no-transform/u)
+    assert.equal(response.headers.get("content-encoding"), null)
+  }
 })
 
 test("ordinary static responses support gzip compression and safe revalidation", async () => {

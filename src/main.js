@@ -253,7 +253,7 @@ function applyTranslation(lang) {
     "sharedViewTitle","sharedViewDescription","wizardPrivacyNote",
     "skipLinkLabel","exitSharedBtnLabel","makeCopyBtnLabel",
     "previewZoomOutLabel","previewZoomInLabel",
-    "shareWhatsappLabel","shareEmailLabel","shareLinkedinLabel",
+    "shareNativeLabel","shareEmailLabel",
     "validationSummaryTitle","validationSummaryMessage","requiredFieldsNoteText",
   ]
 
@@ -331,9 +331,8 @@ function applyTranslation(lang) {
     previewZoomOut: tr.previewZoomOutLabel,
     previewZoomReset: tr.previewZoomFitLabel,
     previewZoomIn: tr.previewZoomInLabel,
-    shareWhatsapp: tr.shareWhatsappLabel,
+    shareNative: tr.shareNativeLabel,
     shareEmail: tr.shareEmailLabel,
-    shareLinkedin: tr.shareLinkedinLabel,
   }
   Object.entries(accessibleLabels).forEach(([id, label]) => {
     $id(id)?.setAttribute("aria-label", label)
@@ -690,9 +689,7 @@ function resetResumeSession({ removeSharedUrl = false } = {}) {
   $id("shareCloseBtn")?.click()
   const shareLink = $id("shareLinkInput")
   if (shareLink) shareLink.value = ""
-  for (const id of ["shareWhatsapp", "shareEmail", "shareLinkedin"]) {
-    $id(id)?.setAttribute("href", "#")
-  }
+  $id("shareEmail")?.setAttribute("href", "#")
   $id("shareCopied")?.classList.add("hidden")
   const wizardName = $id("wizardName")
   const wizardRole = $id("wizardRole")
@@ -726,6 +723,13 @@ function resetResumeSession({ removeSharedUrl = false } = {}) {
 function removeShareParameter() {
   const url = new URL(window.location.href)
   url.searchParams.delete("cv")
+  url.searchParams.delete("shared")
+  const fragment = new URLSearchParams(url.hash.replace(/^#/u, ""))
+  if (fragment.has("cv")) {
+    fragment.delete("cv")
+    const remainingFragment = fragment.toString()
+    url.hash = remainingFragment ? `#${remainingFragment}` : ""
+  }
   window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`)
 }
 

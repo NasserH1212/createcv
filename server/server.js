@@ -330,8 +330,9 @@ function createApp(options = {}) {
   app.use(cors((req, callback) => callback(null, corsOptions(config, req))))
   app.use(compression({ threshold: 1024, filter: shouldCompress }))
   app.use((req, res, next) => {
-    const hasShareParameter = req.query && Object.prototype.hasOwnProperty.call(req.query, "cv")
-    if ((req.path === "/" || req.path === "/index.html") && hasShareParameter) {
+    const hasLegacyShareParameter = req.query && Object.prototype.hasOwnProperty.call(req.query, "cv")
+    const hasShareMarker = req.query?.shared === "1"
+    if ((req.path === "/" || req.path === "/index.html") && (hasShareMarker || hasLegacyShareParameter)) {
       res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
       res.setHeader("Cache-Control", "private, no-store, no-transform")
     }
