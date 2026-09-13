@@ -74,9 +74,7 @@ test("Clear all destroys form, dynamic, AI, and tailoring state", async ({ page 
   await page.evaluate(() => {
     document.querySelector("#aiResult").textContent = "Sensitive AI result"
     document.querySelector("#tailorResult").textContent = "Sensitive tailoring result"
-    document.querySelector("#shareWhatsapp").href = "https://example.test/?cv=sensitive"
     document.querySelector("#shareEmail").href = "mailto:?body=sensitive"
-    document.querySelector("#shareLinkedin").href = "https://example.test/?cv=sensitive"
     const addButton = document.querySelector("#addExperienceBtn")
     addButton.disabled = true
     addButton.setAttribute("aria-disabled", "true")
@@ -94,9 +92,7 @@ test("Clear all destroys form, dynamic, AI, and tailoring state", async ({ page 
   await expect(page.locator('.item-card[data-type="experience"]')).toHaveCount(0)
   await expect(page.locator("#aiResult")).toBeEmpty()
   await expect(page.locator("#tailorResult")).toBeEmpty()
-  await expect(page.locator("#shareWhatsapp")).toHaveAttribute("href", "#")
   await expect(page.locator("#shareEmail")).toHaveAttribute("href", "#")
-  await expect(page.locator("#shareLinkedin")).toHaveAttribute("href", "#")
   await expect(page.locator("#addExperienceBtn")).toBeEnabled()
   await expect(page.locator("#addExperienceBtn")).toHaveAttribute("aria-disabled", "false")
   await expect(page.locator("#addExperienceBtn")).not.toHaveAttribute("title", /.+/)
@@ -267,10 +263,167 @@ test("share dialog traps focus, closes with Escape, and restores its trigger", a
   await expect(page.locator("#shareCloseBtn")).toBeFocused()
 
   await page.keyboard.press("Shift+Tab")
-  await expect(page.locator("#shareLinkedin")).toBeFocused()
+  await expect(page.locator("#shareEmail")).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
   await expect(page.locator("#shareBtn")).toBeFocused()
+})
+
+test("native sharing never constructs or navigates to a third-party resume query", async ({ page }) => {
+  const requestUrls = []
+  page.on("request", request => requestUrls.push(request.url()))
+  await page.addInitScript(() => {
+    window.__nativeShareCalls = []
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: async data => { window.__nativeShareCalls.push(data) },
+    })
+  })
+
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Native Share Candidate")
+  await page.locator("#targetRole").fill("Security Engineer")
+  await page.locator("#summary").fill("Synthetic resume content for native sharing verification only.")
+  await page.locator("#shareBtn").click()
+
+  const shareUrl = await page.locator("#shareLinkInput").inputValue()
+  const payload = new URLSearchParams(new URL(shareUrl).hash.slice(1)).get("cv")
+  await expect(page.locator("#shareNative")).toBeVisible()
+  await expect(page.locator("#shareNative")).not.toHaveAttribute("href", /.+/u)
+  await expect(page.locator("#shareWhatsapp, #shareLinkedin")).toHaveCount(0)
+
+  await page.locator("#shareNative").click()
+  await expect.poll(() => page.evaluate(() => window.__nativeShareCalls.length)).toBe(1)
+  const shared = await page.evaluate(() => window.__nativeShareCalls[0])
+  expect(shared.url).toBe(shareUrl)
+  expect(shared.text).toContain("CreateCV")
+  expect(page.url()).not.toContain("wa.me")
+  expect(page.url()).not.toContain("linkedin.com/sharing")
+
+  for (const requestUrl of requestUrls) {
+    expect(requestUrl).not.toContain("wa.me")
+    expect(requestUrl).not.toContain("linkedin.com/sharing")
+    expect(requestUrl).not.toContain(payload)
+    expect(requestUrl.toLowerCase()).not.toContain("%23cv%3d")
+  }
+})
+
+test("copy link is the fallback when native sharing is unavailable or fails", async ({ page }) => {
+  const requestUrls = []
+  page.on("request", request => requestUrls.push(request.url()))
+  await page.addInitScript(() => {
+    window.__copiedShareLinks = []
+    Object.defineProperty(window.navigator, "share", { configurable: true, value: undefined })
+    Object.defineProperty(window.navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async value => { window.__copiedShareLinks.push(value) } },
+    })
+  })
+
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Copy Fallback Candidate")
+  await page.locator("#targetRole").fill("Engineer")
+  await page.locator("#summary").fill("Synthetic resume content for copy fallback verification only.")
+  await page.locator("#shareBtn").click()
+
+  const shareUrl = await page.locator("#shareLinkInput").inputValue()
+  const payload = new URLSearchParams(new URL(shareUrl).hash.slice(1)).get("cv")
+  await expect(page.locator("#shareNative")).toBeHidden()
+  await expect(page.locator("#copyLinkBtnLabel")).toHaveText("Copy link")
+  await page.locator("#copyLinkBtn").click()
+  await expect.poll(() => page.evaluate(() => window.__copiedShareLinks.length)).toBe(1)
+  expect(await page.evaluate(() => window.__copiedShareLinks[0])).toBe(shareUrl)
+
+  await page.evaluate(() => {
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: async () => { throw new Error("synthetic native share failure") },
+    })
+    window.__copiedShareLinks.length = 0
+  })
+  await page.locator("#shareCloseBtn").click()
+  await page.locator("#shareBtn").click()
+  await expect(page.locator("#shareNative")).toBeVisible()
+  await page.locator("#shareNative").click()
+  await expect.poll(() => page.evaluate(() => window.__copiedShareLinks.length)).toBe(1)
+  expect(await page.evaluate(() => window.__copiedShareLinks[0])).toBe(shareUrl)
+
+  await page.evaluate(() => {
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: async () => {
+        const error = new Error("synthetic user cancellation")
+        error.name = "AbortError"
+        throw error
+      },
+    })
+    window.__copiedShareLinks.length = 0
+  })
+  await page.locator("#shareNative").click()
+  await page.waitForTimeout(50)
+  expect(await page.evaluate(() => window.__copiedShareLinks.length)).toBe(0)
+
+  for (const requestUrl of requestUrls) {
+    expect(requestUrl).not.toContain("wa.me")
+    expect(requestUrl).not.toContain("linkedin.com/sharing")
+    expect(requestUrl).not.toContain(payload)
+    expect(requestUrl.toLowerCase()).not.toContain("%23cv%3d")
+  }
+})
+
+test("fragment share data never reaches request URLs and is not restored by navigation", async ({ page }) => {
+  const requestUrls = []
+  const consoleMessages = []
+  page.on("request", request => requestUrls.push(request.url()))
+  page.on("console", message => consoleMessages.push(message.text()))
+
+  await openCleanApp(page)
+  await page.locator("#fullName").fill("Fragment Test Person")
+  await page.locator("#targetRole").fill("Security Engineer")
+  await page.locator("#summary").fill("Synthetic resume content used only for fragment security verification.")
+  await page.locator("#shareBtn").click()
+
+  const shareUrl = await page.locator("#shareLinkInput").inputValue()
+  const parsed = new URL(shareUrl)
+  const payload = new URLSearchParams(parsed.hash.slice(1)).get("cv")
+  expect(parsed.searchParams.get("shared")).toBe("1")
+  expect(parsed.searchParams.has("cv")).toBe(false)
+  expect(payload).toMatch(/^v1\.[A-Za-z0-9_-]+$/u)
+
+  const invalidMarkerUrl = new URL(shareUrl)
+  invalidMarkerUrl.search = "?shared=0"
+  await page.goto(invalidMarkerUrl.toString())
+  await expect(page.locator("body")).not.toHaveClass(/shared-view/u)
+  await expect.poll(() => new URL(page.url()).hash).toBe("")
+
+  const shareResponse = await page.goto(shareUrl)
+  expect(await shareResponse.headerValue("x-robots-tag")).toBe("noindex, nofollow, noarchive")
+  expect(await shareResponse.headerValue("cache-control")).toContain("no-store")
+  expect(await shareResponse.headerValue("referrer-policy")).toBe("no-referrer")
+  await expect(page.locator("body")).toHaveClass(/shared-view/u)
+  await expect(page.locator("#cvName")).toHaveText("Fragment Test Person")
+  await expect.poll(() => {
+    const current = new URL(page.url())
+    return `${current.search}|${current.hash}`
+  }).toBe("|")
+
+  for (const requestUrl of requestUrls) {
+    const requested = new URL(requestUrl)
+    expect(requested.searchParams.has("cv")).toBe(false)
+    expect(requested.hash).toBe("")
+    expect(requestUrl.includes(payload)).toBe(false)
+  }
+  expect(consoleMessages.some(message => message.includes(payload))).toBe(false)
+
+  await page.goBack()
+  await expect(page.locator("body")).not.toHaveClass(/shared-view/u)
+  await expect(page.locator("#fullName")).not.toHaveValue("Fragment Test Person")
+  await page.goForward()
+  await expect(page.locator("body")).not.toHaveClass(/shared-view/u)
+  await expect(page.locator("#fullName")).not.toHaveValue("Fragment Test Person")
+  await page.reload()
+  await expect(page.locator("body")).not.toHaveClass(/shared-view/u)
+  await expect(page.locator("#fullName")).not.toHaveValue("Fragment Test Person")
 })
 
 test("shared resumes are read-only until Make Copy is explicitly chosen", async ({ page }) => {

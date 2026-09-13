@@ -40,8 +40,8 @@ async function loadShare() {
     export const t = () => ({
       shareModalTitle: "Share", shareModalDesc: "Share",
       shareCopiedText: "Copied", shareNote: "Note",
-      copyBtnLabel: "Copy", copyBtnCopied: "Copied",
-      whatsappMsg: "Resume", emailBody: "Resume", emailSubject: "Resume",
+      copyBtnLabel: "Copy link", copyBtnCopied: "Copied",
+      shareNativeText: "Resume", emailBody: "Resume", emailSubject: "Resume",
       toastShareOpened: "Opened"
     });
   `)
@@ -60,6 +60,22 @@ async function loadShare() {
     .replace("./Ui.js", uiUrl)
     .replace("./Schema.js", schemaUrl)
   return import(moduleUrl(source))
+}
+
+function installShareWindow(url = "https://createcv.test/") {
+  const replacements = []
+  global.window = {
+    location: new URL(url),
+    history: {
+      state: null,
+      replaceState(state, _title, nextUrl) {
+        this.state = state
+        replacements.push(nextUrl)
+        global.window.location = new URL(nextUrl, global.window.location.origin)
+      },
+    },
+  }
+  return replacements
 }
 
 test("splitComma supports Arabic and English separators", async () => {
@@ -244,9 +260,7 @@ test("AI Writer assigns restored titles as a DOM property, never HTML markup", (
 
 test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
   global.__shareToasts = []
-  global.window = {
-    location: { origin: "https://createcv.test", pathname: "/", search: "" },
-  }
+  const replacements = installShareWindow()
   const share = await loadShare()
   const state = {
     name: "سارة 🚀", role: "مهندسة برمجيات", email: "sara@example.com",
@@ -261,16 +275,21 @@ test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
 
   const link = share.generateShareLink(state)
   const parsed = new URL(link)
-  const param = parsed.searchParams.get("cv")
+  const param = new URLSearchParams(parsed.hash.slice(1)).get("cv")
+  assert.equal(parsed.searchParams.get("shared"), "1")
+  assert.equal(parsed.searchParams.has("cv"), false)
   assert.match(param, /^v1\.[A-Za-z0-9_-]+$/)
   assert.doesNotMatch(param, /[+/=]/)
 
-  global.window.location.search = parsed.search
+  global.window.location = parsed
   const decoded = share.decodeShareLink()
   assert.equal(decoded.name, state.name)
   assert.equal(decoded.projects[0].url, "https://example.com/work")
   assert.equal(decoded.education[0].current, false)
   assert.equal(global.__shareToasts.length, 0)
+  assert.equal(global.window.location.search, "")
+  assert.equal(global.window.location.hash, "")
+  assert.equal(replacements.at(-1), "/")
 
   // Strict mode REFUSES to encode unsafe URLs (clear error, no silent
   // stripping) — the user is told instead of losing data invisibly.
@@ -288,11 +307,45 @@ test("share v1 round-trips Arabic/emoji with URL-safe encoding", async () => {
   }
 })
 
+test("share modal presents a localized reversible-link privacy notice before sharing controls", async () => {
+  const html = readSource("public/index.html")
+  const shareSource = readSource("src/modules/Share.js")
+  const privacy = readSource("public/privacy.html")
+  const { i18n } = await import(moduleUrl(readSource("src/modules/I18n.js")))
+  const noticeIndex = html.indexOf('id="shareNote"')
+  const linkIndex = html.indexOf('id="shareLinkInput"')
+  const actionsIndex = html.indexOf('class="share-actions"')
+
+  assert.ok(noticeIndex >= 0, "share privacy notice must exist")
+  assert.match(html, /class="share-note share-privacy-notice"\s+id="shareNote"/u)
+  assert.ok(noticeIndex < linkIndex, "notice must precede the copy control")
+  assert.ok(noticeIndex < actionsIndex, "notice must precede sharing controls")
+  assert.match(shareSource, /el\.note\.textContent\s*=\s*tr\.shareNote/u)
+  assert.match(html, /<button type="button" id="shareNative"/u)
+  assert.doesNotMatch(html, /id="share(?:Whatsapp|Linkedin)"/u)
+  assert.doesNotMatch(shareSource, /https:\/\/(?:wa\.me|www\.linkedin\.com\/sharing)/u)
+
+  for (const lang of ["en", "ar"]) {
+    assert.equal(typeof i18n[lang].shareNote, "string")
+    assert.ok(i18n[lang].shareNote.trim().length > 0)
+    assert.equal(typeof i18n[lang].shareNativeLabel, "string")
+    assert.equal(typeof i18n[lang].shareNativeText, "string")
+    assert.match(i18n[lang].copyBtnLabel, lang === "en" ? /Copy link/u : /نسخ الرابط/u)
+  }
+  assert.match(i18n.en.shareNote, /reversible copy/u)
+  assert.match(i18n.en.shareNote, /Anyone with the link can view it/u)
+  assert.match(i18n.en.shareNote, /app or recipient you choose receives the link/u)
+  assert.match(i18n.ar.shareNote, /[\u0600-\u06FF]/u)
+  assert.match(i18n.ar.shareNote, /التطبيق أو المستلم الذي تختاره الرابط/u)
+  assert.doesNotMatch(`${i18n.en.shareNote}\n${i18n.ar.shareNote}`, /ط§|ظ„|ظ…|Ø|Ù|â€¢|â€”|ï¿½|\uFFFD/u)
+  assert.match(privacy, /URL fragment[\s\S]*?do not send to CreateCV in the HTTP request target/u)
+  assert.match(privacy, /older links[\s\S]*?\?cv=[\s\S]*?accepted once/u)
+  assert.match(privacy, /جزء الرابط[\s\S]*?لا يرسله المتصفح إلى CreateCV ضمن طلب HTTP/u)
+})
+
 test("share decoder safely supports legacy base64 and rejects bad data", async () => {
   global.__shareToasts = []
-  global.window = {
-    location: { origin: "https://createcv.test", pathname: "/", search: "" },
-  }
+  const replacements = installShareWindow("https://createcv.test/?utm=campaign#section")
   const share = await loadShare()
 
   let legacyJson
@@ -305,16 +358,51 @@ test("share decoder safely supports legacy base64 and rejects bad data", async (
     legacyBase64 = Buffer.from(legacyJson, "utf8").toString("base64")
   }
   assert.match(legacyBase64, /\+/)
-  global.window.location.search = `?cv=${legacyBase64}`
+  global.window.location.search = `?utm=campaign&cv=${legacyBase64}`
   assert.match(share.decodeShareLink().name, /^سارة/)
+  assert.equal(global.window.location.search, "?utm=campaign")
+  assert.equal(global.window.location.hash, "#section")
+  assert.equal(replacements.at(-1), "/?utm=campaign#section")
 
   const originalError = console.error
   console.error = () => {}
   try {
     global.__shareToasts.length = 0
-    global.window.location.search = "?cv=v2.invalid"
+    global.window.location = new URL("https://createcv.test/?shared=1#cv=v2.invalid")
     assert.equal(share.decodeShareLink(), null)
     assert.equal(global.__shareToasts.at(-1)[1], "error")
+    assert.equal(global.window.location.search, "")
+    assert.equal(global.window.location.hash, "")
+
+    global.window.location = new URL("https://createcv.test/?shared=1#cv=v1.invalid*")
+    assert.equal(share.decodeShareLink(), null)
+    assert.equal(global.window.location.hash, "")
+
+    global.window.location = new URL(`https://createcv.test/?shared=1#cv=v1.${"a".repeat(8001)}`)
+    assert.equal(share.decodeShareLink(), null)
+    assert.equal(global.window.location.hash, "")
+
+    global.window.location = new URL(`https://createcv.test/?cv=${legacyBase64}#cv=v1.invalid`)
+    assert.equal(share.decodeShareLink(), null)
+    assert.equal(global.window.location.search, "")
+    assert.equal(global.window.location.hash, "")
+
+    const canonical = new URL(share.generateShareLink({
+      name: "Marker", role: "Engineer", profileType: "experienced",
+      lang: "en", template: "classic", education: [], experience: [],
+      projects: [], certifications: [], languages: [],
+    }))
+    const fragmentParam = new URLSearchParams(canonical.hash.slice(1)).get("cv")
+    for (const markerCase of [
+      `https://createcv.test/#cv=${fragmentParam}`,
+      `https://createcv.test/?shared=0#cv=${fragmentParam}`,
+      `https://createcv.test/?shared=1&shared=1#cv=${fragmentParam}`,
+    ]) {
+      global.window.location = new URL(markerCase)
+      assert.equal(share.decodeShareLink(), null)
+      assert.equal(global.window.location.search, "")
+      assert.equal(global.window.location.hash, "")
+    }
 
     const oversized = {
       name: "Large", role: "Role", profileType: "experienced", lang: "en", template: "classic",
